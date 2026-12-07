@@ -73,7 +73,7 @@ def main():
              '-DCONFIG_LV_BUILD_DEMOS=OFF', '-DCONFIG_LV_USE_THORVG_INTERNAL=OFF'], stdout=stream, stderr=subprocess.STDOUT)
         run([cmake, '--build', OUT/'lvgl', '--target', 'lvgl', '-j', str(min(os.cpu_count() or 2, 8))], stdout=stream, stderr=subprocess.STDOUT)
     fonts = [FW/'main/ui_fonts.c'] + [FW/f'main/fonts/mini_ui_cjk_{n}.c' for n in (12,14,16,18,20,24,26)]
-    common = ['map_motion','map_heading','map_radar','map_fix','map_raster','map_theme_default','map_scale','map_vector','map_phone','map_block_cache','map_bank','map_match','map_render','map_navigation','map_demo','map_camera','screen_care']
+    common = ['map_motion','map_heading','map_radar','map_fix','map_raster','map_theme_default','map_scale','map_vector','map_phone','map_block_cache','map_bank','map_match','map_render','map_navigation','map_demo','map_camera','map_view','map_ring','map_frame','map_engine','screen_care']
     checks = {
       'ui-fonts': ([], ['tests/ui_fonts_test.c']),
       'boot-animation': ([], ['tests/boot_animation_test.c','main/boot_animation.c']),
@@ -125,6 +125,7 @@ def main():
       'camera': ['tests/map_camera_test.c','main/map_camera.c'],
       'map-view': ['tests/map_view_test.c','main/map_view.c','main/map_fix.c'],
       'ring-frame': ['tests/map_ring_frame_test.c','main/map_ring.c','main/map_frame.c','main/map_scale.c','main/map_vector.c'],
+      'engine': ['tests/map_engine_test.c','main/map_engine.c','main/map_view.c','main/map_ring.c','main/map_frame.c','main/map_fix.c','main/map_scale.c','main/map_vector.c'],
       'device-state': ['tests/device_state_test.c','main/device_state.c'],
       'fuel-calibration': ['tests/fuel_calibration_test.c','main/fuel_calibration.c'],
       'block': ['tests/map_block_test.c','main/map_block_cache.c','main/map_bank.c','main/map_phone.c','main/map_scale.c','main/map_vector.c'],

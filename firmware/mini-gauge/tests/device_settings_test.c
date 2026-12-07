@@ -24,6 +24,9 @@ void obd_runtime_user_enable(bool enabled){(void)enabled;}
 static map_position_mode test_map_mode=MAP_POSITION_CAR;
 map_position_mode nav_ui_position_mode(void){return test_map_mode;}
 bool nav_ui_set_position_mode(map_position_mode mode){test_map_mode=mode;return true;}
+static bool test_map_engine=true;
+bool nav_ui_map_engine(void){return test_map_engine;}
+bool nav_ui_set_map_engine(bool enabled){test_map_engine=enabled;return true;}
 bool obd_transport_polling_enabled(void){return false;}
 static int test_volume=35, test_brightness, test_tones, test_saves;
 static bool test_mute, test_off;

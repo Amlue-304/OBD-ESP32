@@ -59,3 +59,7 @@ void map_phone_work_cancel(void);
 bool map_phone_work_active(void);
 
 void map_phone_read(uint8_t out[MAP_PHONE_STATUS_BYTES],int64_t now_ms);
+/* Heading-up engine tile source: newest received tile parameters for this
+ * width/theme, and a copy of one raw received tile (out NULL: CRC only). */
+bool map_phone_tile_profile(unsigned width,unsigned theme,map_grid_key *out);
+bool map_phone_copy_tile(const map_grid_key *key,uint8_t *out,size_t capacity,size_t *length,uint32_t *crc);

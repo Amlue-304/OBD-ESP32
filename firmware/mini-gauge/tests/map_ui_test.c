@@ -995,6 +995,45 @@ int main(int argc,char **argv)
         assert(background_valid&&background_width==150&&acquisitions==before);
         assert((map_pixels==first&&back_pixels==second)||(map_pixels==second&&back_pixels==first));
         puts("R2 UI: progressive preview/tiles, N heading-up with live pan, theme return, HOME resume and zero Wi-Fi fetches passed");
+
+        /* Heading-up engine on the same banked phone tiles. */
+        assert(nav_ui_set_map_engine(true));
+        fake_fix.latitude_e7=356812360;fake_fix.longitude_e7=1397671250;
+        fake_fix.speed_cm_s=800;fake_fix.heading_deg=90;fake_fix.heading_cdeg=9000;
+        fake_fix.received_ms=lv_tick_get();fake_fix.sequence++;
+        map_frame(NULL);
+        assert(engine_active&&engine.rendered&&map_engine_covered(&engine));
+        assert(display_pose.valid&&!marker_offset_x&&!marker_offset_y&&background_valid&&background_width==150);
+        assert(!street_heading_up&&camera_heading==0); /* North-up until N or guidance. */
+        unsigned colours=0;uint16_t seen[8];
+        for(unsigned i=0;i<MAP_FRAME_SIZE*MAP_FRAME_SIZE&&colours<8;i+=97){
+            bool known=false;for(unsigned k=0;k<colours;k++)known|=seen[k]==engine_pixels[i];
+            if(!known)seen[colours++]=engine_pixels[i];
+        }
+        assert(colours>=3); /* Real map content, not a flat fill. */
+        unsigned before_flush=flushes;lv_refr_now(display);assert(flushes>before_flush);
+        for(unsigned tick=0;tick<20;tick++)render_work(NULL);
+        assert(engine.stores>=9&&!engine.store_failures); /* Every banked tile in the 6x6 window. */
+        map_frame(NULL); /* New tiles bumped the ring revision: one redraw. */
+        unsigned renders=engine_stats.renders;
+        map_frame(NULL);assert(engine_stats.renders==renders); /* Same pose and tiles: no redraw. */
+        if(lv_obj_has_flag(map_hud,LV_OBJ_FLAG_HIDDEN))tap(indev,233,233);
+        tap(indev,397,126);assert(street_heading_up);
+        float last=0;
+        for(unsigned tick=0;tick<40;tick++){
+            lv_tick_inc(50);map_frame(NULL);
+            assert(engine_active&&engine_heading>=last-.01f&&engine_heading-last<=3.6f);
+            last=engine_heading;
+        }
+        assert(fabsf(engine_heading-90)<1&&abs((int)camera_heading-900)<=10);
+        lv_refr_now(display);
+        tap(indev,397,126);assert(!street_heading_up);
+        assert(nav_ui_set_map_engine(false));
+        map_frame(NULL);
+        assert(!engine_active&&camera_heading==0);
+        for(unsigned tick=0;tick<300&&!background_valid;tick++)render_work(NULL);
+        assert(background_valid&&background_width==150); /* Legacy mosaic takes over again. */
+        puts("Map engine UI: banked tiles, real frame, no-op redraw skip, smooth N heading-up and legacy fallback passed");
         map_phone_work_cancel();map_phone_worker_available(false);
     }
     /* Complete fictional replay never writes into the live GPS/route services. */

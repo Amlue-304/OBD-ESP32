@@ -197,6 +197,16 @@ bool map_vector_world(int32_t latitude_e7,int32_t longitude_e7,double *x,double 
     *y=(1.0-asinh(tan(latitude_e7/1e7*pi/180))/pi)*MAP_VECTOR_WORLD/2;
     return true;
 }
+bool map_vector_unworld(double x,double y,int32_t *latitude_e7,int32_t *longitude_e7)
+{
+    if(!latitude_e7||!longitude_e7||!isfinite(x)||!isfinite(y))return false;
+    const double pi=3.14159265358979323846;
+    x=fmod(x,MAP_VECTOR_WORLD);if(x<0)x+=MAP_VECTOR_WORLD;
+    double lon=x/MAP_VECTOR_WORLD*360.0-180.0,lat=atan(sinh(pi*(1.0-2.0*y/MAP_VECTOR_WORLD)))*180.0/pi;
+    if(lat<-85||lat>85)return false;
+    *latitude_e7=(int32_t)llround(lat*1e7);*longitude_e7=(int32_t)llround(lon*1e7);
+    return true;
+}
 double map_vector_delta_x(double x,double center)
 {
     double dx=x-center;

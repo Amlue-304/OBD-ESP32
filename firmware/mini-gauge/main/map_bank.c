@@ -8,6 +8,14 @@ void map_bank_clear(map_bank *b)
 static int find(const map_bank *b,const map_grid_key *key)
 {if(b->entries)for(unsigned i=0;i<MAP_BANK_SLOTS;i++)if(b->entries[i].data&&map_grid_equal(&b->entries[i].key,key))return i;return -1;}
 static void remove_at(map_bank *b,unsigned i){b->bytes-=b->entries[i].length;free(b->entries[i].data);b->entries[i]=(map_bank_entry){0};}
+const map_bank_entry *map_bank_get(const map_bank *b,const map_grid_key *key){int i=find(b,key);return i<0?NULL:&b->entries[i];}
+const map_bank_entry *map_bank_newest(const map_bank *b,unsigned width,unsigned theme)
+{
+    const map_bank_entry *best=NULL;
+    if(b->entries)for(unsigned i=0;i<MAP_BANK_SLOTS;i++){const map_bank_entry *e=&b->entries[i];
+        if(e->data&&e->key.width==width&&e->key.theme==theme&&(!best||e->stamp>best->stamp))best=e;}
+    return best;
+}
 void map_bank_remove(map_bank *b,const map_grid_key *key){int i=find(b,key);if(i>=0)remove_at(b,i);}
 bool map_bank_covered(const map_bank *b,int32_t lat,int32_t lon,unsigned width,unsigned theme)
 {

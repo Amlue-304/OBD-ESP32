@@ -6,3 +6,6 @@ void nav_ui_open(void);
 bool nav_ui_is_open(void);
 map_position_mode nav_ui_position_mode(void);
 bool nav_ui_set_position_mode(map_position_mode mode);
+/* Heading-up map engine (phone tiles). Saved; the legacy path remains the fallback. */
+bool nav_ui_map_engine(void);
+bool nav_ui_set_map_engine(bool enabled);

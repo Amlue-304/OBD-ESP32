@@ -13,6 +13,7 @@
 #include "map_radar.h"
 #include "map_scale.h"
 #include "map_theme.h"
+#include "map_engine.h"
 #include "wifi_manager.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include <math.h>
@@ -30,6 +31,9 @@
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "nvs.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
 #endif
 
 /* LVGL and front presentation belong to UI. Phone decode/copy leases only the
@@ -304,6 +308,217 @@ static bool phone_style_copy,phone_style_preview;
 static bool phone_frame_preview;
 static unsigned phone_style_from,phone_style_to;
 static size_t phone_style_at;
+
+/* Heading-up engine (phone tiles): a 6x6 ring of palette tiles sampled
+ * straight into a full 466 px frame every map tick, rotated continuously.
+ * The legacy mosaic path keeps receiving and banking tiles underneath and
+ * takes over again whenever the engine cannot draw the vehicle's tile. */
+static bool local_radar(void);
+static bool ui_phone_map(void);
+static unsigned ui_map_width(void);
+static uint64_t render_clock(void);
+static map_engine engine;
+#ifdef MAP_UI_TEST
+static bool engine_enabled;
+#else
+static bool engine_enabled=true;
+#endif
+static bool engine_ready,engine_active;
+static uint16_t *engine_pixels;
+static lv_image_dsc_t engine_image;
+static float engine_heading;
+typedef struct {unsigned frames,renders,max_us;uint64_t total_us;int64_t window_ms;} engine_stats_t;
+static engine_stats_t engine_stats;
+static int64_t engine_heading_ms;
+#ifdef ESP_PLATFORM
+static TaskHandle_t engine_task;
+static SemaphoreHandle_t engine_go,engine_done;
+static void engine_rows_task(void *arg)
+{
+    (void)arg;
+    for(;;){
+        xSemaphoreTake(engine_go,portMAX_DELAY);
+        map_engine_rows(&engine,engine_pixels,MAP_FRAME_SIZE/2,MAP_FRAME_SIZE);
+        xSemaphoreGive(engine_done);
+    }
+}
+#endif
+static void *engine_alloc(size_t bytes)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#else
+    return malloc(bytes);
+#endif
+}
+static bool engine_source(const map_grid_key *key,uint8_t *out,size_t capacity,size_t *length,uint32_t *crc,void *context)
+{
+    (void)context;return map_phone_copy_tile(key,out,capacity,length,crc);
+}
+static bool engine_prepare_buffers(void)
+{
+    if(!engine_ready){map_engine_init(&engine,engine_alloc,false);engine_ready=true;}
+    if(!engine_pixels){
+        size_t bytes=MAP_FRAME_SIZE*MAP_FRAME_SIZE*sizeof(*engine_pixels);
+#ifdef ESP_PLATFORM
+        /* Keep headroom for the legacy path that still decodes underneath. */
+        if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)<bytes+3*1024*1024)return false;
+#endif
+        engine_pixels=engine_alloc(bytes);
+        if(!engine_pixels)return false;
+        memset(engine_pixels,0,bytes);
+        engine_image=(lv_image_dsc_t){.header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_RGB565,
+            .w=MAP_FRAME_SIZE,.h=MAP_FRAME_SIZE,.stride=MAP_FRAME_SIZE*2},
+            .data_size=MAP_FRAME_SIZE*MAP_FRAME_SIZE*2,.data=(const uint8_t *)engine_pixels};
+    }
+#ifdef ESP_PLATFORM
+    if(!engine_task){
+        engine_go=xSemaphoreCreateBinary();engine_done=xSemaphoreCreateBinary();
+        BaseType_t other=xPortGetCoreID()?0:1;
+        if(!engine_go||!engine_done||xTaskCreatePinnedToCore(engine_rows_task,"map_rows",3072,NULL,
+            uxTaskPriorityGet(NULL),&engine_task,other)!=pdPASS){
+            if(engine_go)vSemaphoreDelete(engine_go);
+            if(engine_done)vSemaphoreDelete(engine_done);
+            engine_go=engine_done=NULL;engine_task=NULL;
+            ESP_LOGW("map_ui","Map engine: second core unavailable; rendering on one core");
+        }
+    }
+#endif
+    return true;
+}
+static void engine_render_rows(void)
+{
+#ifdef ESP_PLATFORM
+    if(engine_task){
+        xSemaphoreGive(engine_go);
+        map_engine_rows(&engine,engine_pixels,0,MAP_FRAME_SIZE/2);
+        xSemaphoreTake(engine_done,portMAX_DELAY);
+        return;
+    }
+#endif
+    map_engine_rows(&engine,engine_pixels,0,MAP_FRAME_SIZE);
+}
+/* Express the engine pose through the globals the route, marker and phone
+ * demand already use: a coarse anchor (changes about every 100 m, so the
+ * route is reprojected rarely) plus a pixel offset, no marker offset. */
+static void engine_apply(void)
+{
+    if(!engine_active)return;
+    const map_view_pose *p=&engine.pose;
+    double scale=map_grid_scale(engine.grid_count);
+    if(scale<=0)return;
+    map_center=(map_fix){0};
+    map_center.latitude_e7=(int32_t)(llround(p->latitude_e7/10000.)*10000);
+    map_center.longitude_e7=(int32_t)(llround(p->longitude_e7/10000.)*10000);
+    background_span=MAP_FRAME_SIZE/scale;
+    background_width=engine.profile.width;background_theme=theme_index;
+    background_valid=background_has_center=true;
+    double ax,ay;map_vector_world(map_center.latitude_e7,map_center.longitude_e7,&ax,&ay);
+    map_offset_x=(int)lround(map_vector_delta_x(engine.center_x/scale,ax)*scale);
+    map_offset_y=(int)lround((engine.center_y/scale-ay)*scale);
+    marker_offset_x=marker_offset_y=0;
+    camera_set_heading(engine_heading);
+    display_pose.latitude_e7=p->latitude_e7;display_pose.longitude_e7=p->longitude_e7;
+    display_pose.valid=true;display_pose.heading_valid=p->heading_valid;
+    if(p->heading_valid)display_pose.heading_deg=p->target_heading_deg;
+    last_view_pose=display_pose;
+    /* Ask the phone for tiles a little ahead of the car (under one tile). */
+    target_center=map_center;
+    double lead=p->heading_valid?.6*MAP_GRID_PIXELS:0,a=p->target_heading_deg*3.14159265358979323846/180;
+    double lx=(engine.center_x+sin(a)*lead)/scale,ly=(engine.center_y-cos(a)*lead)/scale;
+    int32_t lat,lon;
+    if(map_vector_unworld(lx,ly,&lat,&lon)){target_center.latitude_e7=lat;target_center.longitude_e7=lon;}
+    else{target_center.latitude_e7=llround(p->latitude_e7);target_center.longitude_e7=llround(p->longitude_e7);}
+    map_has_center=true;
+}
+static void engine_deactivate(void)
+{
+    if(!engine_active)return;
+    engine_active=false;
+    background_valid=false;phone_frame_id=0;
+    map_phone_resume_cached(); /* Legacy path recomposes from the banked tiles. */
+    camera_set_heading(0);
+    if(nav_screen)lv_obj_invalidate(nav_screen);
+}
+/* One map tick. Returns true when the engine drew this frame. */
+static bool engine_frame(int64_t now,const map_fix *fix,bool fresh)
+{
+    if(!engine_enabled||!ui_phone_map()||local_radar()||map_demo_active()||surface_only||!engine_prepare_buffers()){
+        engine_deactivate();return false;
+    }
+    map_grid_key profile;
+    if(!map_phone_tile_profile(ui_map_width(),theme_index,&profile)){engine_deactivate();return false;}
+    map_engine_set_profile(&engine,&profile);
+    if(fresh&&fix->valid){
+        map_fix input=*fix;
+        if(position_mode==MAP_POSITION_CAR&&fix->road_matched){
+            input.latitude_e7=fix->road_latitude_e7;input.longitude_e7=fix->road_longitude_e7;
+            if(fix->road_heading_cdeg<36000){input.heading_cdeg=fix->road_heading_cdeg;input.heading_deg=fix->road_heading_cdeg/100;}
+        }
+        map_engine_fix(&engine,&input);
+    }
+    if(!map_engine_update(&engine,now)){engine_deactivate();return false;}
+    if(!map_engine_covered(&engine))map_engine_fill(&engine,engine_source,NULL,1);
+    if(!map_engine_covered(&engine)){engine_deactivate();return false;}
+    bool heading_up=street_heading_up||displayed_navigation.active;
+    float target=heading_up&&engine.pose.heading_valid?engine.pose.heading_deg:0;
+    /* Ease between north-up and heading-up instead of snapping: same limits
+     * as the camera (0.22 s time constant, 70 deg/s, 3.5 deg per frame). */
+    if(!engine_active)engine_heading=target;
+    else if(now>engine_heading_ms){
+        float dt=fminf((now-engine_heading_ms)/1000.f,.1f),delta=remainderf(target-engine_heading,360.f);
+        float step=delta*fminf(1.f,dt/.22f),limit=fminf(3.5f,70.f*dt);
+        if(fabsf(delta)<.05f)step=delta;
+        else if(fabsf(step)>limit)step=copysignf(limit,step);
+        engine_heading=fmodf(engine_heading+step+360.f,360.f);
+    }
+    engine_heading_ms=now;
+    bool changed=false;
+    if(!map_engine_prepare(&engine,engine_heading,map_theme_palette(theme_index)->background,&changed)){
+        engine_deactivate();return false;
+    }
+    if(changed){
+        uint64_t began=render_clock();
+        engine_render_rows();
+        unsigned us=(unsigned)(render_clock()-began);
+        engine_stats.renders++;engine_stats.total_us+=us;if(us>engine_stats.max_us)engine_stats.max_us=us;
+        lv_image_cache_drop(&engine_image);
+        map_engine_presented(&engine);
+    }
+    bool was_active=engine_active;
+    engine_active=true;
+    if(!was_active){
+        demo_turn.active=live_turn.active=false;release_demo_turn_frame();release_demo_rotated();
+    }
+    engine_apply();
+    if(changed||!was_active)lv_obj_invalidate(nav_screen);
+    engine_stats.frames++;
+    if(!engine_stats.window_ms)engine_stats.window_ms=now;
+#ifdef ESP_PLATFORM
+    if(now-engine_stats.window_ms>=5000){
+        ESP_LOGI("map_ui","Map engine: ticks=%u renders=%u avg_us=%u max_us=%u tiles=%u failed=%u missing=%u heading=%.1f lead_fresh=%d cores=%d",
+            engine_stats.frames,engine_stats.renders,engine_stats.renders?(unsigned)(engine_stats.total_us/engine_stats.renders):0,
+            engine_stats.max_us,engine.stores,engine.store_failures,engine.job.missing,engine_heading,engine.pose.fresh,engine_task?2:1);
+        engine_stats=(engine_stats_t){.window_ms=now};
+    }
+#endif
+    return true;
+}
+bool nav_ui_map_engine(void){return engine_enabled;}
+bool nav_ui_set_map_engine(bool enabled)
+{
+    engine_enabled=enabled;
+    if(!enabled){engine_deactivate();if(engine_ready)map_engine_reset(&engine);}
+#ifdef ESP_PLATFORM
+    nvs_handle_t store;
+    if(nvs_open("mini_map",NVS_READWRITE,&store)!=ESP_OK)return false;
+    esp_err_t err=nvs_set_u8(store,"engine",enabled);
+    if(err==ESP_OK)err=nvs_commit(store);
+    nvs_close(store);return err==ESP_OK;
+#else
+    return true;
+#endif
+}
 static void update_map(lv_timer_t *timer);
 static void update_scale_label(unsigned width, bool loading)
 {
@@ -411,6 +626,8 @@ static void scroll_front(void)
 }
 static void present_phone_background(const map_phone_frame *frame)
 {
+    /* While the engine owns the view the legacy bitmap is only kept warm. */
+    if(engine_active){phone_frame_id=frame->id;return;}
     map_center.latitude_e7=frame->latitude_e7;
     map_center.longitude_e7=frame->longitude_e7;
     background_span=frame->span>0?frame->span:map_scale_span(frame->latitude_e7,frame->width_m);
@@ -480,9 +697,8 @@ static bool refresh_background(void)
     }
     render_started=render_clock();return false;
 }
-static void render_work(lv_timer_t *timer)
+static void render_work_body(void)
 {
-    (void)timer;
     if(!nav_screen||lv_screen_active()!=nav_screen){cancel_render();return;}
 #ifdef ESP_PLATFORM
     if(device_screen_is_off()){cancel_render();return;}
@@ -535,7 +751,7 @@ static void render_work(lv_timer_t *timer)
             .width_m=background_width,.theme=background_theme,.span=background_span,
             .kind=background_valid&&background_has_center?(phone_frame_preview?3:2):0};
         if(tile_view.pixels[0])front=held_phone_bitmap;
-        bool valid_front=front.kind&&front.theme==theme_index&&front.width_m==ui_map_width();
+        bool valid_front=!engine_active&&front.kind&&front.theme==theme_index&&front.width_m==ui_map_width();
         map_phone_use_front(valid_front?map_pixels:NULL,valid_front?&front:NULL);
         if(direct_tiles_enabled&&!street_heading_up){
             map_grid_view next;
@@ -616,6 +832,17 @@ static void render_work(lv_timer_t *timer)
         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
 #endif
+}
+static void render_work(lv_timer_t *timer)
+{
+    (void)timer;
+    render_work_body();
+    /* The legacy path may have re-presented its own mosaic; the engine owns
+     * the view while active, and tops up one ring tile per tick. */
+    if(engine_active&&nav_screen&&lv_screen_active()==nav_screen){
+        map_engine_fill(&engine,engine_source,NULL,1);
+        engine_apply();
+    }
 }
 static void draw_position(lv_layer_t *layer,const map_pose *fix,int ox,int oy,bool last)
 {
@@ -1180,7 +1407,11 @@ static void draw_map(lv_event_t *event)
         else if(show_last_fix())draw_position(layer,&last_view_pose,ox,oy,true);
         return;
     }
-    if(map_pixels&&background_valid&&(!map_has_center||background_has_center)){
+    if(engine_active&&engine_pixels&&engine.rendered){
+        lv_draw_image_dsc_t image;lv_draw_image_dsc_init(&image);image.src=&engine_image;
+        lv_area_t area={ox,oy,ox+MAP_FRAME_SIZE-1,oy+MAP_FRAME_SIZE-1};
+        lv_draw_image(layer,&image,&area);
+    }else if(map_pixels&&background_valid&&(!map_has_center||background_has_center)){
         lv_draw_image_dsc_t image;lv_draw_image_dsc_init(&image);
         if(street_heading_up&&!map_demo_active()&&camera_heading&&demo_turn_frame.pixels){
             draw_street_heading(layer,ox,oy);
@@ -1455,6 +1686,10 @@ static void map_frame(lv_timer_t *timer)
     }
 #endif
     update_navigation(fresh);
+    if(engine_frame(now,&fix,fresh)){
+        if(previous_heading!=camera_heading)lv_obj_invalidate(north_badge);
+        return;
+    }
     if(!display_pose.valid){
         if(demo_turn.active)demo_turn.last_ms=now;
         if(local_radar())update_radar_overlay();
@@ -1949,6 +2184,7 @@ void nav_ui_init(lv_obj_t *home)
         if(nvs_get_u8(store,"skin",&saved)==ESP_OK&&saved<MAP_THEME_COUNT)theme_index=saved;
         else if(nvs_get_u8(store,"theme",&saved)==ESP_OK)theme_index=saved==2?1:0;
         if(nvs_get_u8(store,"position",&saved)==ESP_OK&&saved<=MAP_POSITION_FREE)position_mode=saved;
+        if(nvs_get_u8(store,"engine",&saved)==ESP_OK)engine_enabled=saved!=0;
         nvs_close(store);
     }
     screen_roads=heap_caps_malloc(4096*sizeof(*screen_roads),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);

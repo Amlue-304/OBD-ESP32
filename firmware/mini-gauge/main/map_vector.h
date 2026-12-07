@@ -19,6 +19,8 @@ typedef enum { MAP_VECTOR_OK, MAP_VECTOR_LIMIT, MAP_VECTOR_INVALID } map_vector_
 /* Decodes only OpenMapTiles transportation lines. No allocation or text retention. */
 map_vector_result map_vector_decode(const uint8_t *data,size_t length,map_segment *out,size_t capacity,size_t *count,unsigned *extent);
 bool map_vector_world(int32_t latitude_e7,int32_t longitude_e7,double *x,double *y);
+/* Inverse of map_vector_world; x wraps around the world. */
+bool map_vector_unworld(double x,double y,int32_t *latitude_e7,int32_t *longitude_e7);
 double map_vector_delta_x(double x,double center);
 typedef struct {int16_t x,y;} map_vertex;
 typedef enum {MAP_AREA_WATER=1,MAP_AREA_GREEN=2,MAP_AREA_BUILDING=3} map_area_kind;

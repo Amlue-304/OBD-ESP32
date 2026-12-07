@@ -164,6 +164,13 @@ static void map_mode_cb(lv_event_t *e)
     show_page(SETTINGS_MAP);
     if(!saved)ui_label_text(status_text,"保存失败 / 请重试");
 }
+static void map_engine_cb(lv_event_t *e)
+{
+    (void)e;
+    bool saved=nav_ui_set_map_engine(!nav_ui_map_engine());
+    show_page(SETTINGS_MAP);
+    if(!saved)ui_label_text(status_text,"保存失败 / 请重试");
+}
 static void power_off_cb(lv_event_t *e) { (void)e; device_power_off(); }
 static void audio_refresh(void)
 {
@@ -309,15 +316,17 @@ static void show_page(settings_page p)
         menu_button("关机", 7, power_off_cb, 0x342321);
     } else if (p == SETTINGS_MAP) {
         text_at("定位模式", -166, &lv_font_montserrat_24, 0xffffff);
-        text_at("日本 / 靠左行驶", -123, &lv_font_montserrat_12, 0xa3afb8);
+        text_at("日本 / 靠左行驶", -128, &lv_font_montserrat_12, 0xa3afb8);
         const char *names[]={"驾车 / 日本", "自动 / 按速度判断", "自由定位"};
         map_position_mode selected=nav_ui_position_mode();
         for(unsigned i=0;i<3;i++){
             lv_obj_t *label=button_at(names[i],0,-65+(int)i*60,260,48,map_mode_cb,(void *)(intptr_t)i);
             if(i==(unsigned)selected)lv_obj_set_style_bg_color(lv_obj_get_parent(label),lv_color_hex(0x176c61),0);
         }
+        lv_obj_t *engine_label=button_at(nav_ui_map_engine()?"地图引擎：新 / 车头朝上":"地图引擎：旧",0,104,260,40,map_engine_cb,NULL);
+        if(nav_ui_map_engine())lv_obj_set_style_bg_color(lv_obj_get_parent(engine_label),lv_color_hex(0x176c61),0);
         status_text=text_at(selected==MAP_POSITION_CAR?"停车时保持道路锁定":
-            selected==MAP_POSITION_AUTO?"按速度估计，无法识别出行方式":"仅用卫星定位，不匹配道路",101,&lv_font_montserrat_12,0xa3afb8);
+            selected==MAP_POSITION_AUTO?"按速度估计，无法识别出行方式":"仅用卫星定位，不匹配道路",-102,&lv_font_montserrat_12,0xa3afb8);
         button_at("返回",0,151,150,42,menu_cb,NULL);
     } else if (p == SETTINGS_WIFI) {
         text_at("无线网络", -165, &lv_font_montserrat_24, 0xffffff);

@@ -224,6 +224,28 @@ void map_phone_release_tiles(void)
     tile_waits_for_view=false;
     UNLOCK();
 }
+bool map_phone_tile_profile(unsigned w,unsigned t,map_grid_key *out)
+{
+    LOCK();
+    const map_bank_entry *e=out&&enabled&&tiled&&!local_radar?map_bank_newest(&bank,w,t):NULL;
+    if(e)*out=e->key;
+    UNLOCK();
+    return e!=NULL;
+}
+bool map_phone_copy_tile(const map_grid_key *key,uint8_t *out,size_t capacity,size_t *length,uint32_t *crc)
+{
+    LOCK();
+    const map_bank_entry *e=key&&enabled&&tiled?map_bank_get(&bank,key):NULL;
+    bool ok=false;
+    if(e&&(!out||e->length<=capacity)){
+        if(out)memcpy(out,e->data,e->length);
+        if(length)*length=e->length;
+        if(crc)*crc=e->crc;
+        ok=true;
+    }
+    UNLOCK();
+    return ok;
+}
 bool map_phone_mosaic(uint16_t *output,map_phone_frame *frame,int ax,int ay)
 {
     LOCK();bool ready=false;
