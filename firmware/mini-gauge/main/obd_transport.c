@@ -22,6 +22,7 @@ static SemaphoreHandle_t value_lock;
 static telemetry latest;
 static atomic_bool overrun;
 static atomic_int poll_mode;
+static _Atomic uint32_t focus_metrics;
 /* Report only fixed response categories, never response payloads. */
 static const char *response_kind(const char *text)
 {
@@ -53,9 +54,23 @@ bool obd_transport_snapshot(telemetry *out)
     if (!out || !value_lock || xSemaphoreTake(value_lock, pdMS_TO_TICKS(10)) != pdTRUE) return false;
     *out = latest; xSemaphoreGive(value_lock); return true;
 }
+void obd_transport_set_focus(uint32_t metrics) { atomic_store(&focus_metrics, metrics); }
+void obd_transport_clear_extremes(void)
+{
+    if (value_lock && xSemaphoreTake(value_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+        telemetry_clear_extremes(&latest); xSemaphoreGive(value_lock);
+    }
+}
 static void clear_values(void)
 {
-    if (xSemaphoreTake(value_lock, portMAX_DELAY) == pdTRUE) { telemetry_clear(&latest); xSemaphoreGive(value_lock); }
+    /* Peak/low records outlive adapter reconnects; only the user resets them. */
+    if (xSemaphoreTake(value_lock, portMAX_DELAY) == pdTRUE) {
+        metric_extremes kept[METRIC_COUNT];
+        memcpy(kept, latest.extremes, sizeof(kept));
+        telemetry_clear(&latest);
+        memcpy(latest.extremes, kept, sizeof(kept));
+        xSemaphoreGive(value_lock);
+    }
 }
 static void worker(void *arg)
 {
@@ -150,6 +165,7 @@ static void worker(void *arg)
             bool active=obd_session_active(&session);
             if(active && mode!=OBD_POLL_FULL && background_sent &&
                now-last_background_request<1000)continue;
+            obd_session_set_focus(&session,atomic_load(&focus_metrics));
             const char *cmd=obd_session_next_for_mode(&session,mode);
             if (!cmd) {
                 if (session.failed) {

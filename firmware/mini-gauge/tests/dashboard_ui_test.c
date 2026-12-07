@@ -22,20 +22,21 @@ static uint64_t rendered_pixels;
 static void capture(lv_display_t*d,const lv_area_t*a,uint8_t*p){rendered_stripes++;rendered_pixels+=(uint64_t)lv_area_get_width(a)*lv_area_get_height(a);uint16_t*q=(uint16_t*)p;for(int y=a->y1;y<=a->y2;y++)for(int x=a->x1;x<=a->x2;x++)pixels[y*466+x]=*q++;lv_display_flush_ready(d);}
 static void save_ui(const char *path){lv_obj_invalidate(lv_screen_active());lv_refr_now(NULL);const char *dir=getenv("OBD_TEST_ARTIFACTS");if(!dir)return;char output[1024];const char *name=strrchr(path,'/');snprintf(output,sizeof(output),"%s/%s",dir,name?name+1:path);FILE*f=fopen(output,"wb");assert(f);fprintf(f,"P6\n466 466\n255\n");for(int y=0;y<466;y++)for(int x=0;x<466;x++){uint16_t c=pixels[y*466+x];unsigned char b[3]={(c>>11)*255/31,((c>>5)&63)*255/63,(c&31)*255/31};if((x-233)*(x-233)+(y-233)*(y-233)>233*233)memset(b,0,3);fwrite(b,1,3,f);}fclose(f);}
 static void check_buttons(lv_obj_t*s){lv_obj_update_layout(s);for(unsigned i=0;i<lv_obj_get_child_count(s);i++){lv_obj_t*o=lv_obj_get_child(s,i);if(!lv_obj_check_type(o,&lv_button_class))continue;lv_area_t a;lv_obj_get_coords(o,&a);for(int x=a.x1;x<=a.x2;x+=a.x2-a.x1)for(int y=a.y1;y<=a.y2;y+=a.y2-a.y1)assert((x-233)*(x-233)+(y-233)*(y-233)<233*233);lv_obj_send_event(o,LV_EVENT_CLICKED,NULL);}}
-static void check_arc_motion(lv_obj_t *arc)
+static void frames(unsigned count){for(unsigned i=0;i<count;i++){lv_tick_inc(30);lv_timer_handler();}}
+static void check_arc_motion(lv_obj_t *arc, lv_obj_t *band)
 {
     dashboard_arc_motion motion;
-    dashboard_arc_init(&motion, arc);
+    dashboard_arc_init(&motion, arc, band);
     assert(motion.timer);
     dashboard_arc_update(&motion, 7000, 800, true);
     dashboard_arc_update(&motion, 7000, 2800, true);
-    assert(lv_arc_get_value(arc) == 800);
+    assert(lv_arc_get_value(arc) == 800 && lv_arc_get_value(band) == 800);
     for (int frame = 1; frame <= 8; frame++) {
         int32_t previous = lv_arc_get_value(arc);
         lv_tick_inc(30);
         lv_timer_handler();
         int32_t current = lv_arc_get_value(arc);
-        assert(current > previous && current <= 2800);
+        assert(current > previous && current <= 2800 && lv_arc_get_value(band) == current);
         dashboard_arc_update(&motion, 7000, 2800, true);
     }
     assert(lv_arc_get_value(arc) == 2800 && lv_timer_get_paused(motion.timer));
@@ -46,12 +47,49 @@ static void check_arc_motion(lv_obj_t *arc)
     assert(intermediate < 2800 && intermediate > 1800);
     dashboard_arc_update(&motion, 7000, 3200, true);
     assert(lv_arc_get_value(arc) == intermediate);
+    frames(10);assert(lv_arc_get_value(arc) == 3200);
+    /* A page change keeps the needle's proportion, then eases to the new reading. */
     dashboard_arc_update(&motion, 240, 53, true);
-    assert(lv_arc_get_value(arc) == 53 && lv_timer_get_paused(motion.timer));
+    assert(lv_arc_get_max_value(arc) == 240 && lv_arc_get_max_value(band) == 240);
+    assert(lv_arc_get_value(arc) == 3200 * 240 / 7000 && !lv_timer_get_paused(motion.timer));
+    frames(10);assert(lv_arc_get_value(arc) == 53 && lv_timer_get_paused(motion.timer));
     dashboard_arc_update(&motion, 240, 70, true);
     dashboard_arc_update(&motion, 240, 0, false);
     assert(lv_arc_get_value(arc) == 0 && lv_timer_get_paused(motion.timer));
-    lv_timer_del(motion.timer);
+    /* Opening sweep: rises to full scale, holds, then lands on the latest reading. */
+    dashboard_arc_sweep(&motion, 7000);
+    assert(lv_arc_get_value(arc) == 0 && lv_arc_get_max_value(arc) == 7000);
+    int32_t last = 0; bool rose = true;
+    for (unsigned t = 30; t < 620; t += 30) { frames(1); rose = rose && lv_arc_get_value(arc) >= last; last = lv_arc_get_value(arc); }
+    assert(rose && last > 6500);
+    frames(3);assert(lv_arc_get_value(arc) == 7000);
+    dashboard_arc_update(&motion, 7000, 900, true);
+    assert(lv_arc_get_value(arc) == 7000); /* Readings wait for the sweep. */
+    frames(30);assert(lv_arc_get_value(arc) == 900 && lv_timer_get_paused(motion.timer) && !motion.sweeping);
+    dashboard_arc_update(&motion, 7000, 1500, true);
+    frames(10);assert(lv_arc_get_value(arc) == 1500);
+    lv_timer_delete(motion.timer);
+}
+static void check_pages(dashboard_view *v)
+{
+    lv_obj_update_layout(v->screen);
+    assert(lv_obj_get_width(v->dots[0]) > lv_obj_get_width(v->dots[1]));
+    dashboard_show_page(v, 1, 7, 1);
+    assert(lv_obj_get_style_translate_x(v->content, 0) > 0 && lv_obj_get_style_text_opa(v->content, 0) == 0);
+    frames(12);lv_obj_update_layout(v->screen);
+    assert(lv_obj_get_style_translate_x(v->content, 0) == 0 && lv_obj_get_style_text_opa(v->content, 0) == LV_OPA_COVER);
+    assert(lv_obj_get_width(v->dots[1]) > lv_obj_get_width(v->dots[0]));
+    lv_area_t first, last;lv_obj_get_coords(v->dots[0], &first);lv_obj_get_coords(v->dots[6], &last);
+    lv_area_t screen;lv_obj_get_coords(v->screen, &screen);
+    assert(abs((first.x1 - screen.x1) + (last.x2 - screen.x1) - 465) <= 1); /* Centred row. */
+    dashboard_show_page(v, 0, 7, -1);
+    assert(lv_obj_get_style_translate_x(v->content, 0) < 0);
+    frames(12);
+    dashboard_peak_marker(v, 7000, 7000, true);lv_obj_update_layout(v->screen);
+    lv_area_t dot;lv_obj_get_coords(v->peak_dot, &dot);
+    int cx = (dot.x1 + dot.x2) / 2, cy = (dot.y1 + dot.y2) / 2;
+    assert(cx > 233 + 130 && cy > 233 + 130); /* Arc end, lower right. */
+    dashboard_peak_marker(v, 7000, 0, false);assert(lv_obj_has_flag(v->peak_dot, LV_OBJ_FLAG_HIDDEN));
 }
 int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_display_set_flush_cb(lv_display_get_default(),capture);
  lv_obj_t *boot=lv_obj_create(NULL);boot_ui_create(boot);lv_screen_load(boot);save_ui("/tmp/mini-boot-native.ppm");
@@ -147,6 +185,11 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  drag(input,233,220,10,0);assert(swipes==4&&clicks==5);
  drag(input,233,383,-120,0);assert(swipes==4&&clicks==5);
  drag(input,233,383,0,0);assert(clicks==6); /* Retry tap still works. */
- check_arc_motion(v.arc);
- lv_label_set_text(v.title,"增压压力");lv_label_set_text(v.value,"1.2");lv_label_set_text(v.unit,"bar");lv_label_set_text(v.detail,"大气压力  102 kPa");lv_obj_add_flag(v.mode,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(v.status,LV_OBJ_FLAG_HIDDEN);lv_arc_set_range(v.arc,0,200);lv_arc_set_value(v.arc,120);save_ui("/tmp/mini-obd-fixture.ppm");
+ check_arc_motion(v.arc,v.band);check_pages(&v);
+ lv_label_set_text(v.title,"增压压力");lv_label_set_text(v.value,"1.2");lv_label_set_text(v.unit,"bar");lv_label_set_text(v.detail,"大气压力  102 kPa");lv_obj_add_flag(v.mode,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(v.status,LV_OBJ_FLAG_HIDDEN);lv_arc_set_range(v.arc,0,200);lv_arc_set_value(v.arc,120);lv_arc_set_range(v.band,0,200);lv_arc_set_value(v.band,120);
+ lv_label_set_text(v.peak,LV_SYMBOL_UP " 1.4 bar");dashboard_peak_marker(&v,200,140,true);dashboard_show_page(&v,3,7,0);
+ lv_obj_add_flag(v.controls,LV_OBJ_FLAG_HIDDEN);save_ui("/tmp/mini-obd-fixture.ppm");
+ lv_label_set_text(v.title,"发动机转速");lv_label_set_text(v.value,"3250");lv_label_set_text(v.unit,"rpm");lv_label_set_text(v.detail,"");
+ lv_label_set_text(v.peak,LV_SYMBOL_UP " 6120 rpm");lv_arc_set_range(v.arc,0,7000);lv_arc_set_value(v.arc,3250);lv_arc_set_range(v.band,0,7000);lv_arc_set_value(v.band,3250);
+ dashboard_peak_marker(&v,7000,6120,true);dashboard_show_page(&v,0,7,0);save_ui("/tmp/mini-obd-rpm.ppm");
  puts("Native Home/OBD render, circular button bounds and callbacks passed");return 0;}

@@ -15,3 +15,7 @@ void obd_transport_disconnected(uint16_t handle);
 void obd_transport_notify(uint16_t handle, const uint8_t *data, size_t len);
 void obd_transport_ack(uint16_t handle, int status);
 bool obd_transport_snapshot(telemetry *out);
+/* Metrics shown on the gauge page (OBD_FOCUS bits); 0 restores the even rotation. */
+void obd_transport_set_focus(uint32_t metrics);
+/* Start new peak/low records without dropping the latest readings. */
+void obd_transport_clear_extremes(void);

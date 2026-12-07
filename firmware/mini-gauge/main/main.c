@@ -13,6 +13,7 @@
 #include "boot_animation.h"
 #include "obd_transport.h"
 #include "obd_runtime.h"
+#include "obd_session.h"
 #include "nvs_flash.h"
 #include "screen_care.h"
 #include "fuel_calibration.h"
@@ -26,7 +27,8 @@ static unsigned page;
 static telemetry data;
 static lv_obj_t *home_screen, *gauge_screen;
 static lv_obj_t *title_label, *value_label, *unit_label, *detail_label;
-static lv_obj_t *mode_label, *status_label;
+static lv_obj_t *mode_label, *status_label, *peak_label;
+static dashboard_view view;
 static dashboard_arc_motion arc_motion;
 static void update_ui(lv_timer_t *timer);
 static bool obd_ready;
@@ -61,18 +63,36 @@ void obd_runtime_user_enable(bool enabled)
     sync_obd();
 }
 
+typedef enum { PEAK_NONE, PEAK_HIGH, PEAK_LOW } peak_kind;
 typedef struct { const char *title, *unit; metric_id primary, secondary;
-                 const char *secondary_name, *secondary_unit; unsigned arc_max; } page_config;
+                 const char *secondary_name, *secondary_unit; unsigned arc_max;
+                 peak_kind peak; uint32_t focus; } page_config;
+/* focus = PIDs polled twice as often as the rest while the page is shown.
+ * Boost needs only manifold pressure fast; barometric pressure barely moves. */
 static const page_config pages[] = {
-    {"发动机转速", "rpm", METRIC_RPM, METRIC_COUNT, NULL, NULL, 7000},
-    {"车速", "km/h", METRIC_SPEED, METRIC_COUNT, NULL, NULL, 240},
-    {"冷却液温度", "°C", METRIC_COOLANT, METRIC_OIL, "机油温度", "°C", 150},
-    {"增压压力", "bar", METRIC_BOOST, METRIC_BAROMETRIC, "大气压力", "kPa", 200},
-    {"进气温度", "°C", METRIC_INTAKE_TEMP, METRIC_AMBIENT_TEMP, "车外温度", "°C", 120},
-    {"ECU 电压", "V", METRIC_VOLTAGE, METRIC_COUNT, NULL, NULL, 16},
-    {"燃油余量", "%", METRIC_FUEL, METRIC_COUNT, NULL, NULL, 100}
+    {"发动机转速", "rpm", METRIC_RPM, METRIC_COUNT, NULL, NULL, 7000, PEAK_HIGH, OBD_FOCUS(METRIC_RPM)},
+    {"车速", "km/h", METRIC_SPEED, METRIC_COUNT, NULL, NULL, 240, PEAK_HIGH, OBD_FOCUS(METRIC_SPEED)},
+    {"冷却液温度", "°C", METRIC_COOLANT, METRIC_OIL, "机油温度", "°C", 150, PEAK_HIGH,
+     OBD_FOCUS(METRIC_COOLANT) | OBD_FOCUS(METRIC_OIL)},
+    {"增压压力", "bar", METRIC_BOOST, METRIC_BAROMETRIC, "大气压力", "kPa", 200, PEAK_HIGH, OBD_FOCUS(METRIC_MANIFOLD)},
+    {"进气温度", "°C", METRIC_INTAKE_TEMP, METRIC_AMBIENT_TEMP, "车外温度", "°C", 120, PEAK_HIGH,
+     OBD_FOCUS(METRIC_INTAKE_TEMP)},
+    {"ECU 电压", "V", METRIC_VOLTAGE, METRIC_COUNT, NULL, NULL, 16, PEAK_LOW, OBD_FOCUS(METRIC_VOLTAGE)},
+    {"燃油余量", "%", METRIC_FUEL, METRIC_COUNT, NULL, NULL, 100, PEAK_NONE, OBD_FOCUS(METRIC_FUEL)}
 };
 #define PAGE_COUNT (sizeof(pages) / sizeof(pages[0]))
+_Static_assert(PAGE_COUNT <= DASHBOARD_PAGE_DOTS, "one page dot per gauge page");
+/* Slow-moving values stay on screen longer while the visible page has priority. */
+static int64_t max_age_ms(metric_id metric)
+{
+    return metric == METRIC_BAROMETRIC || metric == METRIC_AMBIENT_TEMP ? 60000 : 5000;
+}
+static void show_page(int step)
+{
+    obd_transport_set_focus(pages[page].focus);
+    dashboard_show_page(&view, page, PAGE_COUNT, step);
+    update_ui(NULL);
+}
 
 static void retry_connection(lv_event_t *event)
 {
@@ -84,12 +104,20 @@ static void retry_connection(lv_event_t *event)
     sync_obd();
     update_ui(NULL);
 }
-static void next_page(lv_event_t *event) { (void)event; page = (page + 1) % PAGE_COUNT; update_ui(NULL); }
+static void next_page(lv_event_t *event) { (void)event; page = (page + 1) % PAGE_COUNT; show_page(1); }
 static void swipe_page(lv_event_t *event)
 {
     int step=dashboard_swipe_step(event);
     if(!step)return;
     page=(page+PAGE_COUNT+step)%PAGE_COUNT;
+    show_page(step);
+}
+/* Long press on the gauge starts new peak/low records. */
+static void reset_peaks(lv_event_t *event)
+{
+    if(lv_event_get_target(event)!=lv_event_get_current_target(event))return;
+    obd_transport_clear_extremes();
+    telemetry_clear_extremes(&data);
     update_ui(NULL);
 }
 static void go_home(lv_event_t *event)
@@ -106,15 +134,25 @@ static void open_gauge(lv_event_t *event)
     if(obd_override==OBD_FORCED_OFF)obd_override=OBD_AUTO;
     telemetry_clear(&data);
     fuel_calibration_clear_sample();
-    dashboard_arc_update(&arc_motion, pages[page].arc_max, 0, false);
     lv_screen_load(gauge_screen);
+    dashboard_arc_sweep(&arc_motion, pages[page].arc_max);
     sync_obd();
-    update_ui(NULL);
+    show_page(0);
 }
 static void open_settings(lv_event_t *event) { (void)event; settings_ui_open(); sync_obd(); }
+static void format_value(char *text, size_t size, metric_id metric, double value)
+{
+    if (metric == METRIC_VOLTAGE) snprintf(text, size, "%.2f", value);
+    else if (metric == METRIC_BOOST) snprintf(text, size, "%.1f", value > -0.05 && value < 0.05 ? 0.0 : value);
+    else snprintf(text, size, "%.0f", value);
+}
+static int32_t arc_units(metric_id metric, double value)
+{
+    return (int32_t)(metric == METRIC_BOOST ? value * 100 : value);
+}
 static void render_readings(int64_t now_ms, cx_status state)
 {
-    char text[64];
+    char text[64], number[24];
     double raw_fuel;
     if (telemetry_get(&data, METRIC_FUEL, now_ms, 5000, &raw_fuel))
         fuel_calibration_note_sample(raw_fuel, data.samples[METRIC_FUEL].timestamp_ms);
@@ -122,31 +160,44 @@ static void render_readings(int64_t now_ms, cx_status state)
     ui_label_text(title_label, config->title);
     ui_label_text(unit_label, config->unit);
     double primary, secondary;
-    bool has_primary = telemetry_get(&data, config->primary, now_ms, 5000, &primary);
+    bool has_primary = telemetry_get(&data, config->primary, now_ms, max_age_ms(config->primary), &primary);
     bool has_secondary = config->secondary != METRIC_COUNT &&
-        telemetry_get(&data, config->secondary, now_ms, 5000, &secondary);
+        telemetry_get(&data, config->secondary, now_ms, max_age_ms(config->secondary), &secondary);
     if (has_primary && config->primary == METRIC_FUEL) primary = fuel_calibration_display(primary);
     if(state==CX_STREAMING && !has_primary && !has_secondary){
         ui_label_text(mode_label,"等待车辆数据");
         lv_obj_remove_flag(mode_label,LV_OBJ_FLAG_HIDDEN);
     }else lv_obj_add_flag(mode_label,LV_OBJ_FLAG_HIDDEN);
     if (has_primary) {
-        if (config->primary == METRIC_VOLTAGE) snprintf(text, sizeof(text), "%.2f", primary);
-        else if (config->primary == METRIC_BOOST) snprintf(text, sizeof(text), "%.1f", primary > -0.05 && primary < 0.05 ? 0.0 : primary);
-        else snprintf(text, sizeof(text), "%.0f", primary);
+        format_value(text, sizeof(text), config->primary, primary);
         if(ui_label_text(value_label, text))screen_care_note_content();
-        double arc_value = config->primary == METRIC_BOOST ? primary * 100 : primary;
-        dashboard_arc_update(&arc_motion, config->arc_max, (int32_t)arc_value, true);
+        dashboard_arc_update(&arc_motion, config->arc_max, arc_units(config->primary, primary), true);
     } else {
         if(ui_label_text(value_label, "--"))screen_care_note_content();
         dashboard_arc_update(&arc_motion, config->arc_max, 0, false);
     }
     if (config->secondary == METRIC_COUNT) text[0] = '\0';
-    else if (has_secondary && config->secondary == METRIC_BOOST)
-        snprintf(text, sizeof(text), "%s  %.1f %s", config->secondary_name, secondary > -0.05 && secondary < 0.05 ? 0.0 : secondary, config->secondary_unit);
-    else if (has_secondary) snprintf(text, sizeof(text), "%s  %.0f %s", config->secondary_name, secondary, config->secondary_unit);
+    else if (has_secondary) {
+        format_value(number, sizeof(number), config->secondary, secondary);
+        snprintf(text, sizeof(text), "%s  %s %s", config->secondary_name, number, config->secondary_unit);
+    }
     else snprintf(text, sizeof(text), "%s  -- %s", config->secondary_name, config->secondary_unit);
     if(ui_label_text(detail_label, text))screen_care_note_content();
+    double low, high;
+    bool has_peak = config->peak != PEAK_NONE && state == CX_STREAMING &&
+        telemetry_extremes(&data, config->primary, &low, &high);
+    if (has_peak) {
+        double peak = config->peak == PEAK_HIGH ? high : low;
+        format_value(number, sizeof(number), config->primary, peak);
+        snprintf(text, sizeof(text), "%s %s %s", config->peak == PEAK_HIGH ? LV_SYMBOL_UP : LV_SYMBOL_DOWN,
+                 number, config->unit);
+        ui_label_text(peak_label, text);
+        lv_obj_remove_flag(peak_label, LV_OBJ_FLAG_HIDDEN);
+        dashboard_peak_marker(&view, config->arc_max, arc_units(config->primary, peak), true);
+    } else {
+        lv_obj_add_flag(peak_label, LV_OBJ_FLAG_HIDDEN);
+        dashboard_peak_marker(&view, config->arc_max, 0, false);
+    }
     const char *message = state == CX_CANDIDATE ? "发现 CX / 尚未连接" :
         state == CX_SCANNING ? "正在搜索 OBDLink CX" :
         state == CX_CONNECTING ? "正在连接 CX" :
@@ -275,11 +326,12 @@ void app_main(void)
     fuel_calibration_init();
     settings_brightness_restore();
     lv_obj_t *boot_screen=lv_screen_active();
-    dashboard_view view=dashboard_ui_create(lv_obj_create(NULL),go_home,retry_connection,next_page,swipe_page);
-    gauge_screen=view.screen;title_label=view.title;value_label=view.value;
+    view=dashboard_ui_create(lv_obj_create(NULL),go_home,retry_connection,next_page,swipe_page);
+    gauge_screen=view.screen;title_label=view.title;value_label=view.value;peak_label=view.peak;
+    lv_obj_add_event_cb(gauge_screen,reset_peaks,LV_EVENT_LONG_PRESSED,NULL);
     screen_care_register_driving(gauge_screen);
     unit_label=view.unit;detail_label=view.detail;mode_label=view.mode;status_label=view.status;
-    dashboard_arc_init(&arc_motion, view.arc);
+    dashboard_arc_init(&arc_motion, view.arc, view.band);
     update_ui(NULL);
     lv_timer_create(update_ui,250,NULL);
     home_screen=home_ui_create(open_gauge,open_settings);

@@ -86,6 +86,22 @@ int main(void) {
  s.cursor=0;
  for(int i=0;i<4;i++)run_mode(&s,&t,OBD_POLL_SPEED,"010D","7E8 03 41 0D 2A\r>");
  assert(obd_session_next_for_mode(&s,OBD_POLL_OFF)==NULL&&!s.failed);
+ /* The visible page gets two of every three requests; the rest rotate. */
+ static const char *const rpm_page[]={"010C","010C","010D","010C","010C","0105","010C","010C","015C"};
+ obd_session_set_focus(&s,OBD_FOCUS(METRIC_RPM));s.cursor=0;
+ for(unsigned i=0;i<sizeof(rpm_page)/sizeof(rpm_page[0]);i++)run_mode(&s,&t,OBD_POLL_FULL,rpm_page[i],"NO DATA\r>");
+ static const char *const temp_page[]={"0105","015C","010C","0105","015C","010D","0105"};
+ obd_session_set_focus(&s,OBD_FOCUS(METRIC_COOLANT)|OBD_FOCUS(METRIC_OIL));s.cursor=0;
+ for(unsigned i=0;i<sizeof(temp_page)/sizeof(temp_page[0]);i++)run_mode(&s,&t,OBD_POLL_FULL,temp_page[i],"NO DATA\r>");
+ /* No polled PID behind the focus: every slot falls back to the rotation. */
+ static const char *const none_page[]={"010C","010D","0105","015C"};
+ obd_session_set_focus(&s,OBD_FOCUS(METRIC_BOOST));s.cursor=0;
+ for(unsigned i=0;i<sizeof(none_page)/sizeof(none_page[0]);i++)run_mode(&s,&t,OBD_POLL_FULL,none_page[i],"NO DATA\r>");
+ obd_session_set_focus(&s,OBD_FOCUS(METRIC_MANIFOLD));
+ run_mode(&s,&t,OBD_POLL_FULL,"010B","7E8 03 41 0B 96\r>");
+ run_mode(&s,&t,OBD_POLL_FULL,"010B","7E8 03 41 0B C8\r>");
+ double high; assert(telemetry_extremes(&t,METRIC_MANIFOLD,NULL,&high)&&high==200);
+ obd_session_set_focus(&s,0);
  double value; assert(!telemetry_get(&t, METRIC_RPM, 6001, 5000, &value));
  uint32_t mask; assert(!obd_parse_support("7E9 06 41 00 BE 3F A8 13\r>",0,&mask));
  assert(!obd_parse_support("7E8 06 41 00 BE 3F A8 13\r7E8 06 41 00 00 00 00 00\r>",0,&mask));
