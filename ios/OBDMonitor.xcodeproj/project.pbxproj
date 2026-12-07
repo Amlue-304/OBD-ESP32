@@ -8,26 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000091 /* RoundModuleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000091 /* RoundModuleView.swift */; };
-		A10000000000000000000084 /* MapStylePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000084; };
 		A10000000000000000000086 /* FuelCalibration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000086; };
 		A10000000000000000000087 /* FuelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000087; };
-		A10000000000000000000083 /* PhoneOfflineMapsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000083; };
-		A10000000000000000000082 /* PhoneMapTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000082; };
-		A10000000000000000000081 /* PhoneMapDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000081; };
-		A10000000000000000000037 /* map_theme_default.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000037; };
-		A10000000000000000000036 /* map_scale.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000036; };
-		A10000000000000000000089 /* map_fix.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000089; };
-		A10000000000000000000088 /* map_match.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000088; };
-		A10000000000000000000035 /* map_render.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000035; };
-		A10000000000000000000034 /* map_raster.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000034; };
-		A10000000000000000000033 /* map_vector.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000033; };
-		A10000000000000000000032 /* PhoneMapRenderer.c in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000032; };
-		A10000000000000000000031 /* PhoneMapPrototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031; };
-		A10000000000000000000030 /* NavigationDestinationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030; };
-		A10000000000000000000029 /* NavigationCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000029; };
-		A10000000000000000000092 /* NavigationAppleRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000092; };
-		A10000000000000000000028 /* MapLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000028; };
-		A10000000000000000000027 /* MapCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000027; };
+		A10000000000000000000028 /* RoundLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000028; };
+		A10000000000000000000027 /* RoundCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000027; };
 		A10000000000000000000026 /* RetroHighRevMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000026; };
 		A10000000000000000000025 /* RetroInkGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000025; };
 		A10000000000000000000024 /* RetroCarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000024; };
@@ -58,26 +42,10 @@
 /* Begin PBXFileReference section */
 		A20000000000000000000091 /* RoundModuleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundModuleView.swift; sourceTree = "<group>"; };
 		A20000000000000000000085 /* BuildSettings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BuildSettings.xcconfig; sourceTree = "<group>"; };
-		A20000000000000000000084 /* MapStylePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MapStylePicker.swift"; sourceTree = "<group>"; };
 		A20000000000000000000086 /* FuelCalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FuelCalibration.swift"; sourceTree = "<group>"; };
 		A20000000000000000000087 /* FuelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FuelView.swift"; sourceTree = "<group>"; };
-		A20000000000000000000083 /* PhoneOfflineMapsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhoneOfflineMapsView.swift"; sourceTree = "<group>"; };
-		A20000000000000000000082 /* PhoneMapTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhoneMapTiles.swift"; sourceTree = "<group>"; };
-		A20000000000000000000081 /* PhoneMapDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhoneMapDatabase.swift"; sourceTree = "<group>"; };
-		A20000000000000000000037 /* map_theme_default.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_theme_default.c"; sourceTree = "<group>"; };
-		A20000000000000000000036 /* map_scale.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_scale.c"; sourceTree = "<group>"; };
-		A20000000000000000000089 /* map_fix.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_fix.c"; sourceTree = "<group>"; };
-		A20000000000000000000088 /* map_match.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_match.c"; sourceTree = "<group>"; };
-		A20000000000000000000035 /* map_render.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_render.c"; sourceTree = "<group>"; };
-		A20000000000000000000034 /* map_raster.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_raster.c"; sourceTree = "<group>"; };
-		A20000000000000000000033 /* map_vector.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../firmware/mini-gauge/main/map_vector.c"; sourceTree = "<group>"; };
-		A20000000000000000000032 /* PhoneMapRenderer.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "PhoneMapRenderer.c"; sourceTree = "<group>"; };
-		A20000000000000000000031 /* PhoneMapPrototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhoneMapPrototype.swift"; sourceTree = "<group>"; };
-		A20000000000000000000030 /* NavigationDestinationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationDestinationView.swift; sourceTree = "<group>"; };
-		A20000000000000000000029 /* NavigationCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationCore.swift; sourceTree = "<group>"; };
-		A20000000000000000000092 /* NavigationAppleRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationAppleRouting.swift; sourceTree = "<group>"; };
-		A20000000000000000000028 /* MapLinkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapLinkPolicy.swift; sourceTree = "<group>"; };
-		A20000000000000000000027 /* MapCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapCompanion.swift; sourceTree = "<group>"; };
+		A20000000000000000000028 /* RoundLinkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundLinkPolicy.swift; sourceTree = "<group>"; };
+		A20000000000000000000027 /* RoundCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundCompanion.swift; sourceTree = "<group>"; };
 		A20000000000000000000026 /* RetroHighRevMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetroHighRevMode.swift; sourceTree = "<group>"; };
 		A20000000000000000000025 /* RetroInkGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetroInkGear.swift; sourceTree = "<group>"; };
 		A20000000000000000000024 /* RetroCarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetroCarView.swift; sourceTree = "<group>"; };
@@ -129,7 +97,6 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000085 /* BuildSettings.xcconfig */,
-				A20000000000000000000084 /* MapStylePicker.swift */,
 				A20000000000000000000001 /* OBDMonitorApp.swift */,
 				A20000000000000000000002 /* DashboardView.swift */,
 				A20000000000000000000003 /* OBDConnection.swift */,
@@ -155,23 +122,8 @@
 				A20000000000000000000009 /* AppRootView.swift */,
 				A20000000000000000000091 /* RoundModuleView.swift */,
 				A20000000000000000000010 /* HomeView.swift */,
-				A20000000000000000000027 /* MapCompanion.swift */,
-				A20000000000000000000037 /* map_theme_default.c */,
-				A20000000000000000000036 /* map_scale.c */,
-				A20000000000000000000089 /* map_fix.c */,
-				A20000000000000000000088 /* map_match.c */,
-				A20000000000000000000035 /* map_render.c */,
-				A20000000000000000000034 /* map_raster.c */,
-				A20000000000000000000033 /* map_vector.c */,
-				A20000000000000000000032 /* PhoneMapRenderer.c */,
-				A20000000000000000000031 /* PhoneMapPrototype.swift */,
-				A20000000000000000000083 /* PhoneOfflineMapsView.swift */,
-				A20000000000000000000082 /* PhoneMapTiles.swift */,
-				A20000000000000000000081 /* PhoneMapDatabase.swift */,
-				A20000000000000000000028 /* MapLinkPolicy.swift */,
-				A20000000000000000000030 /* NavigationDestinationView.swift */,
-				A20000000000000000000029 /* NavigationCore.swift */,
-				A20000000000000000000092 /* NavigationAppleRouting.swift */,
+				A20000000000000000000027 /* RoundCompanion.swift */,
+				A20000000000000000000028 /* RoundLinkPolicy.swift */,
 				A20000000000000000000011 /* Assets.xcassets */,
 				A20000000000000000000018 /* Models */,
 				A20000000000000000000012 /* DiagnosticRouter.swift */,
@@ -258,7 +210,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000084 /* MapStylePicker.swift in Sources */,
 				A10000000000000000000001 /* OBDMonitorApp.swift in Sources */,
 				A10000000000000000000002 /* DashboardView.swift in Sources */,
 				A10000000000000000000003 /* OBDConnection.swift in Sources */,
@@ -285,23 +236,8 @@
 				A10000000000000000000009 /* AppRootView.swift in Sources */,
 				A10000000000000000000091 /* RoundModuleView.swift in Sources */,
 				A10000000000000000000010 /* HomeView.swift in Sources */,
-				A10000000000000000000027 /* MapCompanion.swift in Sources */,
-				A10000000000000000000037 /* map_theme_default.c in Sources */,
-				A10000000000000000000036 /* map_scale.c in Sources */,
-				A10000000000000000000089 /* map_fix.c in Sources */,
-				A10000000000000000000088 /* map_match.c in Sources */,
-				A10000000000000000000035 /* map_render.c in Sources */,
-				A10000000000000000000034 /* map_raster.c in Sources */,
-				A10000000000000000000033 /* map_vector.c in Sources */,
-				A10000000000000000000032 /* PhoneMapRenderer.c in Sources */,
-				A10000000000000000000031 /* PhoneMapPrototype.swift in Sources */,
-				A10000000000000000000083 /* PhoneOfflineMapsView.swift in Sources */,
-				A10000000000000000000082 /* PhoneMapTiles.swift in Sources */,
-				A10000000000000000000081 /* PhoneMapDatabase.swift in Sources */,
-				A10000000000000000000028 /* MapLinkPolicy.swift in Sources */,
-				A10000000000000000000030 /* NavigationDestinationView.swift in Sources */,
-				A10000000000000000000029 /* NavigationCore.swift in Sources */,
-				A10000000000000000000092 /* NavigationAppleRouting.swift in Sources */,
+				A10000000000000000000027 /* RoundCompanion.swift in Sources */,
+				A10000000000000000000028 /* RoundLinkPolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -409,7 +345,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OBDMonitor/SupportingInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "OBD Monitor";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "连接 OBDLink CX 读取车辆数据，或连接圆屏分享地图定位。";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "连接 OBDLink CX 读取车辆数据，或连接圆屏同步时间和油量设置。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -423,9 +359,6 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/OBDMonitor/OBDMonitor-Bridging-Header.h";
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/../firmware/mini-gauge/main";
-				OTHER_LDFLAGS = "$(inherited) -lz -lsqlite3";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -441,7 +374,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OBDMonitor/SupportingInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "OBD Monitor";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "连接 OBDLink CX 读取车辆数据，或连接圆屏分享地图定位。";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "连接 OBDLink CX 读取车辆数据，或连接圆屏同步时间和油量设置。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -455,9 +388,6 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/OBDMonitor/OBDMonitor-Bridging-Header.h";
-				HEADER_SEARCH_PATHS = "$(SRCROOT)/../firmware/mini-gauge/main";
-				OTHER_LDFLAGS = "$(inherited) -lz -lsqlite3";
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;

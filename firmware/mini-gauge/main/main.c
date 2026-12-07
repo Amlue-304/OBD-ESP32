@@ -6,7 +6,6 @@
 #include "cx_ble.h"
 #include "telemetry.h"
 #include "settings_ui.h"
-#include "nav_ui.h"
 #include "display_setup.h"
 #include "device_services.h"
 #include "dashboard_ui.h"
@@ -51,7 +50,7 @@ static void sync_obd(void)
     lv_obj_t *active=lv_screen_active();
     bool wanted=obd_override!=OBD_FORCED_OFF;
     obd_poll_mode mode=!wanted ? OBD_POLL_OFF : active==gauge_screen ? OBD_POLL_FULL :
-        active==home_screen ? OBD_POLL_HOME : nav_ui_is_open() ? OBD_POLL_PAUSED : OBD_POLL_SPEED;
+        active==home_screen ? OBD_POLL_HOME : OBD_POLL_SPEED;
     if(obd_transport_mode()!=mode)obd_transport_set_mode(mode);
     if(cx_ble_is_enabled()!=wanted)cx_ble_set_enabled(wanted);
 }
@@ -112,7 +111,6 @@ static void open_gauge(lv_event_t *event)
     sync_obd();
     update_ui(NULL);
 }
-static void open_navigation(lv_event_t *event) { (void)event; nav_ui_open(); sync_obd(); }
 static void open_settings(lv_event_t *event) { (void)event; settings_ui_open(); sync_obd(); }
 static void render_readings(int64_t now_ms, cx_status state)
 {
@@ -284,12 +282,11 @@ void app_main(void)
     dashboard_arc_init(&arc_motion, view.arc);
     update_ui(NULL);
     lv_timer_create(update_ui,250,NULL);
-    home_screen=home_ui_create(open_gauge,open_navigation,open_settings);
+    home_screen=home_ui_create(open_gauge,open_settings);
     device_services_init(home_screen);
     device_services_home_page_changed(home_ui_pixel_visible());
     device_idle_register_obd_screen(gauge_screen, go_home);
     settings_ui_init(home_screen);
-    nav_ui_init(home_screen);
 #ifdef OBD_DESK_BENCH
     lv_display_add_event_cb(lv_display_get_default(),bench_refresh,LV_EVENT_FLUSH_START,NULL);
     lv_timer_create(bench_tick,350,NULL);

@@ -18,6 +18,5 @@ dashboard_view dashboard_ui_create(lv_obj_t *screen, lv_event_cb_t home,
                                    lv_event_cb_t retry, lv_event_cb_t next, lv_event_cb_t swipe);
 /* -1 = previous, +1 = next; consumes the rest of a recognized swipe. */
 int dashboard_swipe_step(lv_event_t *event);
-lv_obj_t *home_ui_create(lv_event_cb_t dashboard, lv_event_cb_t map,
-                         lv_event_cb_t settings);
+lv_obj_t *home_ui_create(lv_event_cb_t dashboard, lv_event_cb_t settings);
 bool home_ui_pixel_visible(void);

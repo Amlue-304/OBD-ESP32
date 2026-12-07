@@ -1,5 +1,4 @@
 #include "map_ble.h"
-#include "map_navigation.h"
 #include "clock_sync.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -17,10 +16,7 @@ static const ble_uuid128_t fix_uuid = BLE_UUID128_INIT(0xd0,0x78,0xb9,0x21,0x75,
 static atomic_int phone_handle = BLE_HS_CONN_HANDLE_NONE;
 static atomic_int state = MAP_OFF;
 static atomic_bool available;
-static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-static map_fix latest;
 static const char *TAG="map_ble";
-static void clear_fix(void) { portENTER_CRITICAL(&mux); memset(&latest,0,sizeof(latest)); portEXIT_CRITICAL(&mux); map_navigation_reset(); }
 static int access_fix(uint16_t handle, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr; (void)arg;
@@ -36,11 +32,7 @@ static int access_fix(uint16_t handle, uint16_t attr, struct ble_gatt_access_ctx
         os_mbuf_copydata(ctxt->om, 0, length, data)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if(length==CLOCK_SYNC_PACKET_BYTES)
         return clock_sync_receive(data,length)?0:BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-    if(length==20&&data[0]==MAP_NAV_MAGIC)return map_navigation_receive(data,length,esp_timer_get_time()/1000)?0:BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-    map_fix fix;
-    if (!map_fix_decode(&fix,data,length,esp_timer_get_time()/1000)) return BLE_ATT_ERR_VALUE_NOT_ALLOWED;
-    portENTER_CRITICAL(&mux); map_fix_accept(&latest,&fix); portEXIT_CRITICAL(&mux);
-    return 0;
+    return 0; /* Location and route frames from older apps are ignored. */
 }
 static const struct ble_gatt_svc_def services[] = {{
     .type=BLE_GATT_SVC_TYPE_PRIMARY, .uuid=&service_uuid.u,
@@ -48,7 +40,6 @@ static const struct ble_gatt_svc_def services[] = {{
 },{0}};
 bool map_ble_init(void)
 {
-    if(!map_navigation_init())return false;
     ble_svc_gap_init(); ble_svc_gatt_init();
     ble_svc_gap_device_name_set("OBD DRIVE");
     bool ok = ble_gatts_count_cfg(services)==0 && ble_gatts_add_svcs(services)==0;
@@ -68,7 +59,7 @@ static int phone_event(struct ble_gap_event *event, void *arg)
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG,"Phone disconnected reason=%d",event->disconnect.reason);
-        if(event->disconnect.conn.conn_handle == atomic_load(&phone_handle)) { atomic_store(&phone_handle,BLE_HS_CONN_HANDLE_NONE); clear_fix(); atomic_store(&state,MAP_OFF); }
+        if(event->disconnect.conn.conn_handle == atomic_load(&phone_handle)) { atomic_store(&phone_handle,BLE_HS_CONN_HANDLE_NONE); atomic_store(&state,MAP_OFF); }
         break;
     case BLE_GAP_EVENT_ENC_CHANGE:
         ESP_LOGI(TAG,"Phone encryption result=%d",event->enc_change.status);
@@ -100,7 +91,7 @@ bool map_ble_pair(void)
     if(!rc) rc=ble_gap_adv_set_fields(&fields);
     if(!rc) { atomic_store(&state,MAP_ADVERTISING); rc=ble_gap_adv_start(type,NULL,BLE_HS_FOREVER,&params,phone_event,NULL); }
     if(rc) { ESP_LOGW(TAG,"Advertising failed=%d",rc);atomic_store(&state,MAP_FAILED); return false; }
-    ESP_LOGI(TAG,"Location advertising started");
+    ESP_LOGI(TAG,"Phone advertising started");
     return true;
 }
 void map_ble_stop(void)
@@ -108,13 +99,8 @@ void map_ble_stop(void)
     if (atomic_load(&available) && ble_hs_synced() && atomic_load(&state)==MAP_ADVERTISING) ble_gap_adv_stop();
     int handle=atomic_load(&phone_handle);
     if(handle != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(handle,BLE_ERR_REM_USER_CONN_TERM);
-    clear_fix(); atomic_store(&state,MAP_OFF);
+    atomic_store(&state,MAP_OFF);
 }
-void map_ble_reset(void){atomic_store(&phone_handle,BLE_HS_CONN_HANDLE_NONE);clear_fix();atomic_store(&state,MAP_OFF);}
+void map_ble_reset(void){atomic_store(&phone_handle,BLE_HS_CONN_HANDLE_NONE);atomic_store(&state,MAP_OFF);}
 map_ble_state map_ble_status(void){return atomic_load(&state);}
-bool map_ble_snapshot(map_fix *out)
-{
-    if (!out) return false;
-    portENTER_CRITICAL(&mux); *out=latest; portEXIT_CRITICAL(&mux);
-    return map_fix_fresh(out,esp_timer_get_time()/1000);
-}
+

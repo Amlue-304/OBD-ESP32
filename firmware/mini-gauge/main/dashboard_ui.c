@@ -160,7 +160,7 @@ static void home_swipe(lv_event_t *event)
 }
 bool home_ui_pixel_visible(void)
 {return home_pixel && !lv_obj_has_flag(home_pixel,LV_OBJ_FLAG_HIDDEN);}
-lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t map,lv_event_cb_t settings)
+lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
 {
     lv_obj_t *screen=lv_obj_create(NULL);base(screen);
     lv_obj_add_flag(screen,LV_OBJ_FLAG_CLICKABLE);
@@ -180,10 +180,7 @@ lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t map,lv_event_cb_t
     text(o,"OBD 实时仪表",&lv_font_montserrat_20,0xf4f2ed,5,-12);
     text(o,"车辆数据",&lv_font_montserrat_12,0xc7a99b,5,16);
     text(o,LV_SYMBOL_RIGHT,&lv_font_montserrat_16,0xef947a,128,0);
-    o=key(home_menu,154,100,-81,64,0x162630,map,true);
-    text(o,LV_SYMBOL_GPS,&lv_font_montserrat_24,0x8fc5dc,0,-21);
-    text(o,"地图",&lv_font_montserrat_18,0xe3edf1,0,21);
-    o=key(home_menu,154,100,81,64,0x171f26,settings,true);
+    o=key(home_menu,306,100,0,64,0x171f26,settings,true);
     text(o,LV_SYMBOL_SETTINGS,&lv_font_montserrat_24,0xa8b3bd,0,-21);
     text(o,"设置",&lv_font_montserrat_18,0xe3edf1,0,21);
     return screen;

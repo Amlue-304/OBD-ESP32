@@ -4,7 +4,6 @@
 #include "wifi_manager.h"
 #include "cx_ble.h"
 #include "map_ble.h"
-#include "map_navigation.h"
 #include "obd_transport.h"
 #include <assert.h>
 #include <stdio.h>
@@ -12,20 +11,12 @@ lv_indev_t *gauge_display_touch(void){return NULL;}
 static wifi_status ws;
 static cx_status cs=CX_SCANNING;
 static map_ble_state ms;
-static bool test_cx_enabled, test_obd_snapshot, test_navigation_active, test_guidance_stale;
-static bool test_fix_available, test_demo_active, test_demo_paused;
-static map_fix test_fix;
+static bool test_cx_enabled, test_obd_snapshot;
 static double test_rpm, test_speed;
 wifi_status wifi_manager_status(void){return ws;}
 cx_status cx_ble_status(void){return cs;}
 bool cx_ble_is_enabled(void){return test_cx_enabled;}
 map_ble_state map_ble_status(void){return ms;}
-bool map_demo_active(void){return test_demo_active;}
-bool map_demo_paused(void){return test_demo_paused;}
-bool map_demo_fix(map_fix *out){if(!test_demo_active)return false;*out=test_fix;out->received_ms=fake_ms;return true;}
-map_navigation_info map_demo_navigation(int64_t now){(void)now;return (map_navigation_info){.active=test_demo_active,.guidance_fresh=test_demo_active};}
-map_navigation_info map_navigation_status(int64_t now){(void)now;return (map_navigation_info){.active=test_navigation_active,.guidance_fresh=test_navigation_active&&!test_guidance_stale};}
-bool map_ble_snapshot(map_fix *out){if(!test_fix_available)return false;*out=test_fix;out->received_ms=fake_ms;return true;}
 bool obd_transport_snapshot(telemetry *out){(void)out;return test_obd_snapshot;}
 bool telemetry_get(const telemetry *data,metric_id id,int64_t now,int64_t age,double *out)
 {(void)data;(void)now;(void)age;if(!test_obd_snapshot)return false;
@@ -33,9 +24,8 @@ bool telemetry_get(const telemetry *data,metric_id id,int64_t now,int64_t age,do
  if(id==METRIC_SPEED){*out=test_speed;return true;}
  return false;}
 #include "../main/device_services.c"
-static int obd_returns, map_returns;
+static int obd_returns;
 static void return_obd_home(lv_event_t *e){(void)e;obd_returns++;lv_screen_load(home_screen);}
-static void return_map_home(lv_event_t *e){(void)e;map_returns++;lv_screen_load(home_screen);}
 static void flush(lv_display_t*d,const lv_area_t*a,uint8_t*p){(void)a;(void)p;lv_display_flush_ready(d);}
 static void poll_power_at(int64_t ms)
 {
@@ -81,13 +71,6 @@ int main(void)
     device_audio_set(-1,false);assert(device_volume()==0);assert(device_audio_test());audio_run();assert(writes==0 && atomic_load(&audio_state)==5);
     device_audio_set(35,false);assert(device_audio_test());assert(!device_audio_test());audio_run();
     assert(writes>0 && pcm_bytes>9702 && codec_volume==35 && codec_mute && atomic_load(&audio_state)==3);
-    for (nav_voice_cue cue=NAV_VOICE_KM_LEFT; cue<=NAV_VOICE_RIGHT; cue++) {
-        int before_voice=pcm_bytes;
-        device_audio_navigation_play(cue);audio_run();
-        assert(pcm_bytes>before_voice && codec_mute && atomic_load(&audio_state)==7);
-    }
-    device_audio_navigation_play(NAV_VOICE_LEFT);device_audio_navigation_cancel();audio_run();
-    assert(atomic_load(&audio_state)==7);
     codec_fail=true;assert(device_audio_test());audio_run();assert(atomic_load(&audio_state)==4);
     uint8_t power_register=registers[0x10];
     assert(screen_care_set_config((screen_care_config){1,false,true}));
@@ -128,19 +111,19 @@ int main(void)
     assert(shutdown_icon_minutes == 1);
     assert(registers[0x10] == 0x24 && device_car_usb_remaining_seconds() == 1);
 
-    lv_obj_t *dashboard = lv_obj_create(NULL), *map = lv_obj_create(NULL);
+    lv_obj_t *dashboard = lv_obj_create(NULL), *second = lv_obj_create(NULL);
     screen_care_register_driving(dashboard);
-    screen_care_register_driving(map);
+    screen_care_register_driving(second);
     lv_screen_load(dashboard);
     registers[0] = 0x28; registers[1] = 0x20;
     poll_power_at(681000);
     assert(registers[0x10] == 0x24 && device_car_usb_remaining_seconds() == 0);
-    lv_screen_load(map);
+    lv_screen_load(second);
     poll_power_at(900000);
     assert(registers[0x10] == 0x24 && device_car_usb_remaining_seconds() == 0);
     registers[0x49] = 8;
     poll(NULL);
-    assert(registers[0x10] == 0x25 && screen_off); /* PWR still works on the map. */
+    assert(registers[0x10] == 0x25 && screen_off); /* PWR still works on a driving screen. */
     fake_ms += 1500;
     poll(NULL);
 
@@ -207,9 +190,8 @@ int main(void)
     assert(!device_idle_return_set(7) && saved[5] == 5);
     registers[0x10] = 0x24; /* Simulated rail stayed on after the earlier shutdown test. */
     assert(device_car_usb_power_set_config((car_usb_config){true, 3}));
-    lv_obj_t *obd = lv_obj_create(NULL), *map_idle_screen = lv_obj_create(NULL);
+    lv_obj_t *obd = lv_obj_create(NULL);
     device_idle_register_obd_screen(obd, return_obd_home);
-    device_idle_register_map_screen(map_idle_screen, return_map_home);
     cs = CX_STREAMING; test_cx_enabled = test_obd_snapshot = true;
     test_rpm = 800;
     lv_screen_load(obd); poll_power_at(2000000);
@@ -223,45 +205,7 @@ int main(void)
     poll_power_at(2501000);
     assert(!screen_off && registers[0x10] == 0x24 && obd_returns == 1);
     assert(lv_screen_active() == home_screen && car_power_state.deadline_ms == 0);
-    test_fix_available = true;
-    test_fix = (map_fix){.valid=true,.version=2,.latitude_e7=356812360,
-        .longitude_e7=1397671250,.speed_cm_s=200,.accuracy_cm=500};
-    test_navigation_active = true;
-    lv_screen_load(map_idle_screen); poll_power_at(2600000);
-    assert(map_idle.deadline_ms == 0 && obd_idle.deadline_ms == 0 && map_returns == 0);
-    test_navigation_active = false; poll_power_at(2601000);
-    assert(map_idle.deadline_ms == 2901000);
-    test_navigation_active = true; poll_power_at(2700000);
-    assert(map_idle.deadline_ms == 0);
-    assert(device_car_usb_power_set_config((car_usb_config){false, 3}));
-    test_navigation_active = false; poll_power_at(2701000);
-    poll_power_at(3000999); assert(!screen_off);
-    poll_power_at(3001000);
-    assert(!screen_off && registers[0x10] == 0x24 && map_returns == 1);
-    assert(lv_screen_active() == home_screen && car_power_state.deadline_ms == 0);
-    poll_power_at(3002000); /* Clear Map's timer after its screen is left. */
-    assert(device_idle_return_set(0));
-    lv_screen_load(map_idle_screen);
-    test_navigation_active = true;test_fix.speed_cm_s = 0;
-    poll_power_at(3100000);
-    assert(map_idle.deadline_ms == 0 && map_stationary.timer.deadline_ms == 0);
-    test_guidance_stale = true;
-    poll_power_at(3400000);
-    poll_power_at(3500000);
-    assert(map_returns == 1 && lv_screen_active() == map_idle_screen && !screen_off);
-    test_guidance_stale = false;test_navigation_active = false;
-    poll_power_at(3501000);
-    assert(map_stationary.timer.deadline_ms == 3801000);
-    poll_power_at(3801000);assert(map_returns == 2 && lv_screen_active() == home_screen);
-    poll_power_at(3802000);
-    test_demo_active = true;test_fix.speed_cm_s = 1500;
-    lv_screen_load(map_idle_screen);poll_power_at(3900000);
-    poll_power_at(4000000);assert(map_returns == 2);
-    test_fix.speed_cm_s = 0;test_demo_paused = true;
-    poll_power_at(4001000);assert(map_stationary.timer.deadline_ms == 4301000);
-    poll_power_at(4301000);assert(map_returns == 3); /* Paused replay returns Home. */
-    test_demo_active = false;
-    puts("Battery-only countdown, USB insertion/removal, active navigation protection and parked/paused return passed");
+    puts("Battery-only countdown, USB insertion/removal and OBD idle return passed");
     puts("80/90 percent charge cutoff, resume hysteresis, retry and legacy migration passed");
     puts("Panel-only auto sleep, retained PMU state, brightness restoration and shutdown-failure wake passed");
     puts("Home status, PMU key, power-off/failure/brightness, NVS and audio-worker checks passed");

@@ -76,40 +76,12 @@ int main(void)
     assert(idle.deadline_ms == 601000);
     assert(!idle_return_update(&idle, 10, true, 600999));
     assert(!idle_return_update(&idle, 10, false, 601000));
-    assert(idle.deadline_ms == 0); /* RPM or navigation resumed. */
+    assert(idle.deadline_ms == 0); /* RPM resumed. */
     assert(!idle_return_update(&idle, 5, true, 700000));
     assert(idle_return_update(&idle, 5, true, 1000000));
     assert(!idle_return_update(&idle, 5, true, 1014999));
     assert(idle_return_update(&idle, 5, true, 1015000));
     assert(!idle_return_update(&idle, 5, true, 2000000));
     assert(!idle_return_update(&idle, 0, true, 2001000) && idle.deadline_ms == 0);
-    map_stationary_state parked = {0};
-    map_location_sample fix = {.fresh=true,.latitude_e7=356812360,.longitude_e7=1397671250,
-                               .speed_cm_s=0,.accuracy_cm=500};
-    assert(!map_stationary_update(&parked,true,fix,1000));
-    assert(parked.timer.deadline_ms==301000);
-    fix.latitude_e7+=900; /* Ten metres of GPS drift does not count as a drive. */
-    assert(!map_stationary_update(&parked,true,fix,300999));
-    assert(map_stationary_update(&parked,true,fix,301000));
-    assert(!map_stationary_update(&parked,false,fix,301001));
-    assert(parked.timer.deadline_ms==0&&!parked.anchor_valid);
-
-    fix.latitude_e7=356812360;
-    assert(!map_stationary_update(&parked,true,fix,400000));
-    fix.latitude_e7+=3000; /* About 33 m from the last anchor. */
-    assert(!map_stationary_update(&parked,true,fix,600000));
-    assert(parked.timer.deadline_ms==900000);
-    assert(!map_stationary_update(&parked,true,(map_location_sample){0},700000));
-    assert(!map_stationary_update(&parked,true,fix,899999));
-    assert(map_stationary_update(&parked,true,fix,900000));
-    assert(!map_stationary_update(&parked,false,fix,900001));
-
-    fix.latitude_e7=356812360;fix.speed_cm_s=120;
-    assert(!map_stationary_update(&parked,true,fix,1000000));
-    assert(!map_stationary_update(&parked,true,fix,1299999));
-    assert(parked.timer.deadline_ms==1599999); /* Fresh travel speed renews the timer. */
-    fix.fresh=false;
-    assert(map_stationary_update(&parked,true,fix,1599999));
-    assert(!map_stationary_update(&parked,false,fix,1600000));
     puts("Power telemetry and button debounce checks passed");
 }

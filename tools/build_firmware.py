@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--direct-tiles', action='store_true', help='enable the R2 direct tile renderer prototype')
     parser.add_argument('--obd-bench', action='store_true', help='build a desk-only OBD display replay')
     args = parser.parse_args()
     subprocess.run([sys.executable, str(ROOT/'tools/firmware_baseline.py')], cwd=ROOT, check=True)
@@ -54,8 +53,7 @@ def main():
             config.write_text(updated)
     cmd = [python, str(idf/'tools/idf.py'), '-C', str(ROOT/'firmware/mini-gauge'),
            '-B', str(out), '-D', f'SDKCONFIG={config}', '-D', 'IDF_TARGET=esp32s3',
-           '-D', f'OBD_DESK_BENCH={"ON" if args.obd_bench else "OFF"}',
-           '-D', f'OBD_DIRECT_MAP_TILES={"ON" if args.direct_tiles else "OFF"}', 'build']
+           '-D', f'OBD_DESK_BENCH={"ON" if args.obd_bench else "OFF"}', 'build']
     log = ROOT/'build/firmware-build.log'
     with log.open('w') as stream:
         result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT)
@@ -74,7 +72,6 @@ def main():
                     firmware_bytes=image.stat().st_size,
                     firmware_sha256=hashlib.sha256(image.read_bytes()).hexdigest(),
                     flash_offset='0x10000', device_updated=False,
-                    map_renderer='direct-tiles' if args.direct_tiles else 'mosaic',
                     obd_bench=args.obd_bench)
     (pending/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     # A previous deployment receipt belongs to the old image, not this build.

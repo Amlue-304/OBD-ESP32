@@ -2,7 +2,7 @@ import SwiftUI
 
 struct FuelView: View {
     @ObservedObject var connection: OBDConnection
-    @ObservedObject var mapCompanion: MapCompanion
+    @ObservedObject var round: RoundCompanion
     let connect: () -> Void
     let openMap: () -> Void
     let goHome: () -> Void
@@ -20,7 +20,7 @@ struct FuelView: View {
     private var profile: FuelVehicleProfile? { connection.fuelGarage.active }
     private var fuelPercent: Double? { connection.value(for: .fuelLevel) }
     private var recentRoundSample: FuelSensorSnapshot? {
-        guard let sample = mapCompanion.fuelSample,
+        guard let sample = round.fuelSample,
               Date().timeIntervalSince(sample.date) >= 0,
               Date().timeIntervalSince(sample.date) <= 300 else { return nil }
         return sample
@@ -37,7 +37,7 @@ struct FuelView: View {
         openMap()
     }
     private func readRound() {
-        mapCompanion.requestFuelSample()
+        round.requestFuelSample()
         openMap()
     }
     private func rememberBefore() {
@@ -48,12 +48,12 @@ struct FuelView: View {
         guard let liters = number(litersText), let km = number(odometerText) else {
             message = "请填写升数和总里程"; return
         }
-        let round = recentRoundSample.flatMap { sample -> Double? in
+        let roundPercent = recentRoundSample.flatMap { sample -> Double? in
             guard let before = profile?.pendingBefore else { return sample.percent }
             return sample.date > before.date ? sample.percent : nil
         }
         if connection.recordFullFuel(liters: liters, odometerKm: km,
-                                     manualRawPercent: number(manualRawText) ?? round) {
+                                     manualRawPercent: number(manualRawText) ?? roundPercent) {
             message = "已保存满箱记录"
             litersText = ""
             odometerText = ""
@@ -132,7 +132,7 @@ struct FuelView: View {
                         .buttonStyle(.bordered)
                         .tint(MonitorPalette.accent)
                     }
-                    Text(mapCompanion.fuelSyncStatus)
+                    Text(round.fuelSyncStatus)
                         .font(.footnote).foregroundStyle(.secondary)
 
                     if let consumption = profile?.consumptionLitersPer100Km {
@@ -193,13 +193,13 @@ struct FuelView: View {
                         Text("当前没有新鲜读数").foregroundStyle(.secondary)
                     }
                     Button("读取圆盘上次 OBD 油量") { readRound() }
-                    if mapCompanion.fuelReadStatus != "尚未读取圆盘油量" {
-                        Text(mapCompanion.fuelReadStatus).font(.footnote).foregroundStyle(.secondary)
+                    if round.fuelReadStatus != "尚未读取圆盘油量" {
+                        Text(round.fuelReadStatus).font(.footnote).foregroundStyle(.secondary)
                     }
                     TextField("手动输入 OBD 原值 %", text: $manualRawText).keyboardType(.decimalPad)
                 }
             } footer: {
-                Text("先在圆盘仪表页连接 CX，等油量出现；再切到地图页，5 分钟内读取上次读数。手机与圆盘连接时不会同时刷新 CX。没有读数也可保存加油量和里程。")
+                Text("先在圆盘仪表页连接 CX，等油量出现；再在圆盘「设置 › 蓝牙」连接手机，5 分钟内读取上次读数。没有读数也可保存加油量和里程。")
             }
             if !message.isEmpty {
                 Section { Text(message).foregroundStyle(.mint) }
@@ -248,7 +248,7 @@ struct FuelView: View {
             }
             Section("圆盘") {
                 Button("同步当前车辆设置") { syncRound() }
-                Text(mapCompanion.fuelSyncStatus).font(.footnote).foregroundStyle(.secondary)
+                Text(round.fuelSyncStatus).font(.footnote).foregroundStyle(.secondary)
             }
             if !message.isEmpty {
                 Section { Text(message).foregroundStyle(.mint) }

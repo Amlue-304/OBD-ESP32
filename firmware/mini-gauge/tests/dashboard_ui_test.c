@@ -59,7 +59,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(black>466*466*95/100);assert(pixels[100*466+233]==0);
  cs=CX_SCANNING;ms=MAP_OFF;ws=WIFI_OFF;saved[0]=35;saved[1]=0;
  lv_indev_t *input=lv_indev_create();lv_indev_set_type(input,LV_INDEV_TYPE_POINTER);lv_indev_set_read_cb(input,read_pointer);lv_indev_set_display(input,lv_display_get_default());lv_indev_set_mode(input,LV_INDEV_MODE_EVENT);
- lv_obj_t*h=home_ui_create(clicked,clicked,clicked);device_services_init(h);
+ lv_obj_t*h=home_ui_create(clicked,clicked);device_services_init(h);
  device_services_home_page_changed(home_ui_pixel_visible());
  lv_screen_load(h);update_home();lv_obj_update_layout(h);
  lv_obj_t *menu=lv_obj_get_child(h,1);
@@ -127,26 +127,26 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;
  for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);if(lv_obj_check_type(o,&lv_button_class)){home_buttons++;assert(lv_obj_get_height(o)>=100);}}
- assert(home_buttons==3);save_ui("/tmp/mini-home-native.ppm");check_buttons(menu);assert(clicks==3);
- drag(input,310,200,-160,0);assert(home_ui_pixel_visible()&&clicks==3);
+ assert(home_buttons==2);save_ui("/tmp/mini-home-native.ppm");check_buttons(menu);assert(clicks==2);
+ drag(input,310,200,-160,0);assert(home_ui_pixel_visible()&&clicks==2);
  assert(lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
- drag(input,310,200,-160,0);assert(!home_ui_pixel_visible()&&clicks==3);
- drag(input,150,200,160,0);assert(home_ui_pixel_visible()&&clicks==3);
+ drag(input,310,200,-160,0);assert(!home_ui_pixel_visible()&&clicks==2);
+ drag(input,150,200,160,0);assert(home_ui_pixel_visible()&&clicks==2);
  update_home();lv_refr_now(NULL);unsigned before=rendered_stripes;for(int i=0;i<20;i++){update_home();lv_refr_now(NULL);}assert(rendered_stripes==before);
  dashboard_view v=dashboard_ui_create(lv_obj_create(NULL),clicked,clicked,clicked,swiped);lv_screen_load(v.screen);
  assert(!strcmp(lv_label_get_text(v.title),"发动机转速"));assert(!strcmp(lv_label_get_text(v.unit),"rpm"));
  for(unsigned i=0;i<lv_obj_get_child_count(v.screen);i++){lv_obj_t*o=lv_obj_get_child(v.screen,i);if(lv_obj_check_type(o,&lv_label_class)){const char*s=lv_label_get_text(o);assert(!strstr(s,"MINI")&&!strstr(s,"第 "));}}
- check_buttons(v.controls);assert(clicks==6);save_ui("/tmp/mini-obd-empty.ppm");
- drag(input,233,220,0,0);assert(lv_obj_has_flag(v.controls,LV_OBJ_FLAG_HIDDEN)&&clicks==6&&swipes==0);
+ check_buttons(v.controls);assert(clicks==5);save_ui("/tmp/mini-obd-empty.ppm");
+ drag(input,233,220,0,0);assert(lv_obj_has_flag(v.controls,LV_OBJ_FLAG_HIDDEN)&&clicks==5&&swipes==0);
  drag(input,310,220,-160,0);assert(swipes==1&&swipe_page_index==1&&lv_obj_has_flag(v.controls,LV_OBJ_FLAG_HIDDEN));
- drag(input,233,220,0,0);assert(!lv_obj_has_flag(v.controls,LV_OBJ_FLAG_HIDDEN)&&clicks==6);
+ drag(input,233,220,0,0);assert(!lv_obj_has_flag(v.controls,LV_OBJ_FLAG_HIDDEN)&&clicks==5);
  drag(input,150,260,160,0);assert(swipes==2&&swipe_page_index==0);
  drag(input,150,220,160,0);assert(swipes==3&&swipe_page_index==6);
  drag(input,310,220,-160,0);assert(swipes==4&&swipe_page_index==0);
- drag(input,233,170,0,110);assert(swipes==4&&clicks==6);
- drag(input,233,220,10,0);assert(swipes==4&&clicks==6);
- drag(input,233,383,-120,0);assert(swipes==4&&clicks==6);
- drag(input,233,383,0,0);assert(clicks==7); /* Retry tap still works. */
+ drag(input,233,170,0,110);assert(swipes==4&&clicks==5);
+ drag(input,233,220,10,0);assert(swipes==4&&clicks==5);
+ drag(input,233,383,-120,0);assert(swipes==4&&clicks==5);
+ drag(input,233,383,0,0);assert(clicks==6); /* Retry tap still works. */
  check_arc_motion(v.arc);
  lv_label_set_text(v.title,"增压压力");lv_label_set_text(v.value,"1.2");lv_label_set_text(v.unit,"bar");lv_label_set_text(v.detail,"大气压力  102 kPa");lv_obj_add_flag(v.mode,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(v.status,LV_OBJ_FLAG_HIDDEN);lv_arc_set_range(v.arc,0,200);lv_arc_set_value(v.arc,120);save_ui("/tmp/mini-obd-fixture.ppm");
  puts("Native Home/OBD render, circular button bounds and callbacks passed");return 0;}

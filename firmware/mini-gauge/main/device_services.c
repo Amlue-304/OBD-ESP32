@@ -6,8 +6,6 @@
 #include "wifi_manager.h"
 #include "cx_ble.h"
 #include "map_ble.h"
-#include "map_navigation.h"
-#include "map_demo.h"
 #include "obd_transport.h"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
@@ -22,52 +20,15 @@
 #include <math.h>
 #include <string.h>
 
-#ifdef ESP_PLATFORM
-#define DECLARE_PCM(name) \
-    extern const uint8_t name##_pcm_start[] asm("_binary_" #name "_pcm_start"); \
-    extern const uint8_t name##_pcm_end[] asm("_binary_" #name "_pcm_end");
-DECLARE_PCM(km_left)
-DECLARE_PCM(km_right)
-DECLARE_PCM(m500)
-DECLARE_PCM(m200)
-DECLARE_PCM(m100)
-DECLARE_PCM(m50)
-DECLARE_PCM(m10)
-DECLARE_PCM(left)
-DECLARE_PCM(right)
-#define PCM_START(name) name##_pcm_start
-#define PCM_END(name) name##_pcm_end
-#else
-static const uint8_t host_pcm[16] = {0};
-#define PCM_START(name) host_pcm
-#endif
-
-static const uint8_t *const navigation_clips[] = {
-    NULL, PCM_START(km_left), PCM_START(km_right), PCM_START(m500),
-    PCM_START(m200), PCM_START(m100), PCM_START(m50), PCM_START(m10),
-    PCM_START(left), PCM_START(right)
-};
-#ifdef ESP_PLATFORM
-static const uint8_t *const navigation_clip_ends[] = {
-    NULL, PCM_END(km_left), PCM_END(km_right), PCM_END(m500),
-    PCM_END(m200), PCM_END(m100), PCM_END(m50), PCM_END(m10),
-    PCM_END(left), PCM_END(right)
-};
-#endif
-static const char *const navigation_clip_names[] = {
-    "none", "1km left", "1km right", "500m", "200m", "100m", "50m", "10m", "left", "right"
-};
-
 static const char *TAG = "device";
 static i2c_master_dev_handle_t pmu;
 static device_power power_state = {.percent = -1};
 static car_usb_power car_power_state;
 static car_usb_config car_usb = {true, CAR_USB_DEFAULT_DELAY};
 static uint8_t idle_minutes = 10;
-static idle_return_state obd_idle, map_idle;
-static map_stationary_state map_stationary;
-static lv_obj_t *obd_screen, *map_screen;
-static lv_event_cb_t obd_return_home, map_return_home;
+static idle_return_state obd_idle;
+static lv_obj_t *obd_screen;
+static lv_event_cb_t obd_return_home;
 /* REG18[1] enables cell charging; REG64[2:0] selects charge voltage. */
 enum { CHARGER_REG = 0x18, CHARGER_ENABLE = 2,
        CHARGE_VOLTAGE_REG = 0x64, CHARGE_VOLTAGE_MASK = 7,
@@ -85,10 +46,9 @@ static lv_obj_t *shutdown_icon;
 static unsigned shutdown_icon_seconds, shutdown_icon_minutes, shutdown_icon_total;
 static bool pixel_status_hidden;
 static atomic_int volume = 35, audio_state;
-static atomic_bool muted, test_requested, navigation_cancelled;
-static atomic_int navigation_pending;
+static atomic_bool muted, test_requested;
 static TaskHandle_t audio_task;
-static const char *audio_states[] = {"就绪 / 点击试听", "正在启动音频", "正在播放测试音", "试听完成", "音频不可用", "已静音", "正在播报导航", "播报完成"};
+static const char *audio_states[] = {"就绪 / 点击试听", "正在启动音频", "正在播放测试音", "试听完成", "音频不可用", "已静音"};
 
 static bool pmu_read(uint8_t reg, uint8_t *data, size_t size)
 {
@@ -194,13 +154,11 @@ bool device_idle_return_set(uint8_t minutes)
     nvs_close(handle);
     if (err != ESP_OK) return false;
     idle_minutes = minutes;
-    obd_idle = map_idle = (idle_return_state){0};
+    obd_idle = (idle_return_state){0};
     return true;
 }
 void device_idle_register_obd_screen(lv_obj_t *screen, lv_event_cb_t return_home)
 { obd_screen = screen; obd_return_home = return_home; }
-void device_idle_register_map_screen(lv_obj_t *screen, lv_event_cb_t return_home)
-{ map_screen = screen; map_return_home = return_home; }
 static bool restore_legacy_charge_voltage(void)
 {
     if (!legacy_charge_voltage) return true;
@@ -288,46 +246,6 @@ bool device_audio_save(void)
     return err == ESP_OK;
 }
 const char *device_audio_status(void) { return audio_states[atomic_load(&audio_state)]; }
-void device_audio_navigation_play(nav_voice_cue cue)
-{
-    if (cue <= NAV_VOICE_NONE || cue > NAV_VOICE_RIGHT) return;
-    if (!audio_task || device_muted() || !device_volume() || atomic_load(&audio_state) == 4) return;
-    atomic_store(&navigation_cancelled, false);
-    atomic_store(&navigation_pending, cue);
-    ESP_LOGI(TAG, "Navigation voice queued: %s", navigation_clip_names[cue]);
-    xTaskNotifyGive(audio_task);
-}
-void device_audio_navigation_cancel(void)
-{
-    atomic_store(&navigation_pending, NAV_VOICE_NONE);
-    atomic_store(&navigation_cancelled, true);
-}
-static bool play_navigation(esp_codec_dev_handle_t speaker, nav_voice_cue cue, int16_t *samples)
-{
-    if (cue <= NAV_VOICE_NONE || cue > NAV_VOICE_RIGHT) return false;
-    const uint8_t *start = navigation_clips[cue];
-#ifdef ESP_PLATFORM
-    const uint8_t *end = navigation_clip_ends[cue];
-    size_t length = (uintptr_t)end - (uintptr_t)start;
-#else
-    size_t length = 16;
-#endif
-    if (!length || (length & 1)) return false;
-    int applied_volume = -1;
-    for (size_t offset = 0; offset < length; offset += 512) {
-        if (atomic_load(&navigation_cancelled) || atomic_load(&navigation_pending) || device_muted() || !device_volume()) return true;
-        int volume = device_volume();
-        if (volume != applied_volume) {
-            if (esp_codec_dev_set_out_vol(speaker, volume) != ESP_OK ||
-                esp_codec_dev_set_out_mute(speaker, false) != ESP_OK) return false;
-            applied_volume = volume;
-        }
-        size_t count = length - offset < 512 ? length - offset : 512;
-        memcpy(samples, start + offset, count);
-        if (esp_codec_dev_write(speaker, samples, count) != ESP_OK) return false;
-    }
-    return true;
-}
 static void audio_worker(void *arg)
 {
     (void)arg;
@@ -336,8 +254,7 @@ static void audio_worker(void *arg)
     int16_t samples[256];
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        nav_voice_cue cue = atomic_exchange(&navigation_pending, NAV_VOICE_NONE);
-        bool play = cue != NAV_VOICE_NONE || atomic_exchange(&test_requested, false);
+        bool play = atomic_exchange(&test_requested, false);
         if (!play && !open) continue;
         if (play && (device_muted() || !device_volume())) { atomic_store(&audio_state, 5); continue; }
         if (failed) { atomic_store(&audio_state, 4); continue; }
@@ -350,11 +267,10 @@ static void audio_worker(void *arg)
         if (!open) { failed = true; atomic_store(&audio_state, 4); continue; }
         ESP_LOGI(TAG, "Audio ready; internal heap=%u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         if (!play) continue; /* Codec is muted between tones; desired settings apply below. */
-        atomic_store(&audio_state, cue == NAV_VOICE_NONE ? 2 : 6);
+        atomic_store(&audio_state, 2);
         bool ok = true;
-        if (cue != NAV_VOICE_NONE) ok = play_navigation(speaker, cue, samples);
         /* 220 ms, 660 Hz, with short fades. Update mute/volume per chunk. */
-        for (int offset = 0; cue == NAV_VOICE_NONE && offset < 4851 && ok; offset += 256) {
+        for (int offset = 0; offset < 4851 && ok; offset += 256) {
             int count = 4851 - offset < 256 ? 4851 - offset : 256;
             int vol = device_volume(); bool mute = device_muted() || vol == 0;
             ok = esp_codec_dev_set_out_vol(speaker, vol) == ESP_OK &&
@@ -374,15 +290,14 @@ static void audio_worker(void *arg)
         if (esp_codec_dev_set_out_mute(speaker, true) != ESP_OK) ok = false;
         if (esp_codec_dev_close(speaker) != ESP_OK) ok = false;
         open = false;
-        atomic_store(&audio_state, ok ? (cue == NAV_VOICE_NONE ? 3 : 7) : 4);
-        if (ok && cue == NAV_VOICE_NONE) ESP_LOGI(TAG, "Audio test complete");
-        else if (ok) ESP_LOGI(TAG, "Navigation voice complete");
+        atomic_store(&audio_state, ok ? 3 : 4);
+        if (ok) ESP_LOGI(TAG, "Audio test complete");
         else ESP_LOGW(TAG, "Audio test failed");
     }
 }
 bool device_audio_test(void)
 {
-    if (!audio_task || atomic_load(&audio_state) == 1 || atomic_load(&audio_state) == 2 || atomic_load(&audio_state) == 6) return false;
+    if (!audio_task || atomic_load(&audio_state) == 1 || atomic_load(&audio_state) == 2) return false;
     atomic_store(&audio_state, 1);
     atomic_store(&test_requested, true);
     xTaskNotifyGive(audio_task);
@@ -515,7 +430,6 @@ static void poll(lv_timer_t *timer)
                 device_power_off();
             }
             bool obd_active = lv_screen_active() == obd_screen;
-            bool map_active = lv_screen_active() == map_screen;
             bool engine_running = false;
             if (obd_active && cx_ble_is_enabled() && cx_ble_status() == CX_STREAMING) {
                 telemetry sample;
@@ -523,33 +437,10 @@ static void poll(lv_timer_t *timer)
                 engine_running = obd_transport_snapshot(&sample) &&
                     telemetry_get(&sample, METRIC_RPM, now, 5000, &rpm) && rpm > 0;
             }
-            map_navigation_info route = {0};
-            bool replay = map_active && map_demo_active();
-            if (map_active) route = replay ? map_demo_navigation(now) : map_navigation_status(now);
-            bool navigating = route.active &&
-                !(route.flags & (MAP_NAV_ARRIVED | MAP_NAV_PAUSED)) &&
-                !(replay && map_demo_paused());
-            map_fix fix = {0};
-            bool map_idle_eligible = map_active && !navigating && !screen_off;
-            bool has_fix = map_idle_eligible && (replay ? map_demo_fix(&fix) : map_ble_snapshot(&fix));
-            map_location_sample location = {0};
-            if (has_fix && map_fix_fresh(&fix, now)) {
-                location = (map_location_sample){.fresh = true,
-                    .latitude_e7 = fix.latitude_e7, .longitude_e7 = fix.longitude_e7,
-                    .speed_cm_s = fix.speed_cm_s, .accuracy_cm = fix.accuracy_cm};
-            }
-            bool stationary_due = map_stationary_update(&map_stationary,
-                map_idle_eligible, location, now);
             if (!manual_off && !screen_off &&
                 idle_return_update(&obd_idle, idle_minutes, obd_active && !engine_running, now)) {
                 ESP_LOGI(TAG, "OBD idle: returning Home after %u minutes", idle_minutes);
                 if (obd_return_home) obd_return_home(NULL);
-            }
-            bool navigation_idle_due = idle_return_update(&map_idle,
-                idle_minutes, map_idle_eligible, now);
-            if (!manual_off && !screen_off && (stationary_due || navigation_idle_due)) {
-                ESP_LOGI(TAG, "Map %s: returning Home", stationary_due ? "stationary 5 minutes" : "navigation idle");
-                if (map_return_home) map_return_home(NULL);
             }
             if (!home_active && lv_screen_active() == home_screen)
                 car_usb_power_update(&car_power_state, car_usb, power_state, false, now);

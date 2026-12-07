@@ -19,6 +19,7 @@ ios/IconSource/
 tools/blender/
 output/
 
-# Personal boot animation / voice overrides (see README).
+# Personal boot animation override (see README). Voice overrides are from the
+# retired navigation module; the rule stays so old local files are never committed.
 firmware/mini-gauge/main/*.local.bin
 firmware/mini-gauge/main/audio/*.local.pcm

@@ -25,9 +25,9 @@ struct HomeView: View {
                 moduleButton("手机直连 OBD", detail: "仪表、车辆状态和燃油",
                              symbol: "speedometer", action: openOBD)
                     .accessibilityIdentifier("open-phone-obd")
-                moduleButton("圆盘", detail: "地图、导航和离线区域",
+                moduleButton("圆盘", detail: "校时和油量同步",
                              symbol: "circle.hexagongrid.fill", action: openRound)
-                    .accessibilityIdentifier("round-map")
+                    .accessibilityIdentifier("round-display")
             }
             .padding(20)
             .frame(maxWidth: 600)

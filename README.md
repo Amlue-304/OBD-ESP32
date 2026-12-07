@@ -1,17 +1,18 @@
 # ESP32-OBD
 
-一个开源的车载圆形仪表 + 导航小屏项目：
+一个开源的车载圆形仪表项目：
 
 - **固件**：Waveshare ESP32-S3 Touch AMOLED 1.75C（466×466 圆形 AMOLED），ESP-IDF 5.5 + LVGL 9。
-  通过蓝牙 OBD 适配器读取转速、水温、油量等数据，显示仪表盘；同时接收 iPhone 发来的地图和导航信息。
-- **iPhone App**（SwiftUI）：用 OpenStreetMap 开源数据在手机上渲染调色板地图瓦片，通过 BLE 发给圆屏；
-  提供路线规划、转弯提示、离线地图、油耗记录等功能。
+  通过蓝牙 OBD 适配器读取转速、水温、油量等数据，显示仪表盘。
+- **iPhone App**（SwiftUI）：手机直连 OBD 的仪表和车辆状态、油耗记录；连接圆屏时同步时间和油量设置。
 
-适合在国外、不能用高德/百度 SDK 的场景，地图与路线全部基于 OpenStreetMap 生态。
+> 圆屏地图与导航已于 2026-12 下线（导航直接用手机），代码留档在 git 标签 `archive/map-navigation`，
+> 说明见 [docs/archive/map-navigation.md](docs/archive/map-navigation.md)。
 
 > English summary: open-source round dashboard for cars. ESP32-S3 + 1.75" round AMOLED firmware
-> (ESP-IDF 5.5, LVGL 9) shows OBD gauges and turn-by-turn navigation; a SwiftUI iPhone app renders
-> OpenStreetMap vector tiles into palette tiles and streams them over BLE. Non-commercial licence.
+> (ESP-IDF 5.5, LVGL 9) shows OBD gauges; a SwiftUI iPhone app reads OBD directly and syncs clock and
+> fuel settings to the display over BLE. The former map/navigation module is archived under the git
+> tag `archive/map-navigation`. Non-commercial licence.
 
 ## 目录
 
@@ -20,7 +21,7 @@ firmware/mini-gauge/   圆屏主固件（main/ 源码、tests/ 主机单元测�
 firmware/cx-link-probe*/  OBD 蓝牙适配器探测小工具
 ios/                   iPhone App（Xcode 工程 + 主机测试）
 tools/                 编译、测试、素材生成脚本
-docs/                  设计文档
+docs/                  设计文档与留档
 ```
 
 ## 硬件
@@ -70,35 +71,24 @@ python3 tools/run_firmware_tests.py --swift    # 另外跑 iPhone 端 Swift 测�
 | 脚本 | 作用 |
 |---|---|
 | `tools/draw_boot_animation.py` + `tools/generate_boot_animation.py` | 用代码画开机动画并打包进固件 |
-| `tools/generate_nav_audio.py` | 在自己的 Mac 上生成中文转弯语音（仓库内为静音占位） |
 | `firmware/mini-gauge/tools/generate_ui_fonts.py` | 重新生成中文字体子集 |
-| `tools/fetch_map_fixtures.py` | 下载测试用的公开地图瓦片 |
 
-## 自己的开机动画和语音（不上传）
+## 自己的开机动画（不上传）
 
-仓库里的开机动画和语音都是通用版本。想在自己的设备上用别的素材，把文件按下面的名字放好再编译即可。
-这些文件已被 `.gitignore` 忽略，不会被提交或公开：
-
-| 用途 | 放到这里 |
-|---|---|
-| 开机动画（`generate_boot_animation.py` 生成的 .bin 格式） | `firmware/mini-gauge/main/boot_animation_frames.local.bin` |
-| 转弯语音（单声道 16 位 22050 Hz PCM） | `firmware/mini-gauge/main/audio/<名字>.local.pcm`，例如 `left.local.pcm` |
+仓库里的开机动画是通用版本。想在自己的设备上用别的动画，把 `generate_boot_animation.py` 生成的
+.bin 文件放到 `firmware/mini-gauge/main/boot_animation_frames.local.bin` 再编译即可。
+这个文件已被 `.gitignore` 忽略，不会被提交或公开。
 
 编译日志会显示 `Embedding personal override ...`。
 
-## 地图引擎路线图
+## 手机与圆屏连接
 
-计划把圆屏地图改为“6×6 瓦片环 + 双核逐行采样 + 直接 DMA 推屏”的结构，
-让行驶中可以车头朝上平滑旋转。设计见 [docs/map-engine-design.md](docs/map-engine-design.md)。
-目前已完成纯 C 核心并通过主机测试：瓦片环 `map_ring`、旋转逐行采样 `map_frame`、
-位姿预测与平滑相机 `map_view`（后两者改编自 [MotoNav](https://github.com/CharlesXu/MotoNav)）。
-**尚未接入圆屏显示流程**，下一步是替换 `nav_ui` 的地图绘制。
+圆屏「设置 › 蓝牙」里点「手机 App」下的「连接」，再在 iPhone App 首页打开「圆盘」。
+连接后会自动校时，并把 App 里的油量设置同步到圆屏。
 
 ## 许可
 
 - 本项目：**非商业许可**，可免费使用、修改和分享，禁止任何商业用途，见 [LICENSE](LICENSE)。
-- 改编自 MotoNav 的文件同时遵守 [MotoNav 非商业使用条款](firmware/mini-gauge/third_party/MOTONAV_LICENSE)。
-- 第三方代码、字体和地图数据见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- 地图数据 © OpenStreetMap contributors（ODbL）。
+- 第三方代码、字体和素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 本项目与任何汽车厂商无关。文中出现的车型、品牌名称仅用于说明兼容性，归各自权利人所有。

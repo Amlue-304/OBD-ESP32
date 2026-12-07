@@ -7,16 +7,16 @@
 #include "obd_transport.h"
 #include "obd_runtime.h"
 #include "device_services.h"
-#include "nav_ui.h"
+#include "map_ble.h"
 #include "screen_care.h"
 #include "bsp/display.h"
 #include "nvs.h"
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { SETTINGS_MENU, SETTINGS_WIFI, SETTINGS_BLE, SETTINGS_BRIGHTNESS, SETTINGS_AUDIO, SETTINGS_MAP, SETTINGS_CARE, SETTINGS_CAR_USB } settings_page;
+typedef enum { SETTINGS_MENU, SETTINGS_WIFI, SETTINGS_BLE, SETTINGS_BRIGHTNESS, SETTINGS_AUDIO, SETTINGS_CARE, SETTINGS_CAR_USB } settings_page;
 static settings_page current;
-static lv_obj_t *screen, *home_screen, *menu_panel, *status_text, *ble_btn_label;
+static lv_obj_t *screen, *home_screen, *menu_panel, *status_text, *ble_btn_label, *phone_text, *phone_btn_label;
 static lv_obj_t *wifi_rows[3], *wifi_names[3];
 static lv_obj_t *brightness_slider;
 static lv_obj_t *volume_slider, *mute_btn_label, *audio_result;
@@ -157,20 +157,6 @@ static void care_change_cb(lv_event_t *e)
     if(!ok)ui_label_text(status_text,"保存失败 / 请重试");
 }
 static void audio_cb(lv_event_t *e) { (void)e; show_page(SETTINGS_AUDIO); }
-static void map_cb(lv_event_t *e) { (void)e; show_page(SETTINGS_MAP); }
-static void map_mode_cb(lv_event_t *e)
-{
-    bool saved=nav_ui_set_position_mode((map_position_mode)(intptr_t)lv_event_get_user_data(e));
-    show_page(SETTINGS_MAP);
-    if(!saved)ui_label_text(status_text,"保存失败 / 请重试");
-}
-static void map_engine_cb(lv_event_t *e)
-{
-    (void)e;
-    bool saved=nav_ui_set_map_engine(!nav_ui_map_engine());
-    show_page(SETTINGS_MAP);
-    if(!saved)ui_label_text(status_text,"保存失败 / 请重试");
-}
 static void power_off_cb(lv_event_t *e) { (void)e; device_power_off(); }
 static void audio_refresh(void)
 {
@@ -252,6 +238,13 @@ static void wifi_next_cb(lv_event_t *e)
     if (network_count > 0) { network_offset = network_offset + 3 >= network_count ? 0 : network_offset + 3; update_wifi_list(); }
 }
 static void ble_toggle_cb(lv_event_t *e) { (void)e; obd_runtime_user_enable(!cx_ble_is_enabled()); }
+/* The iPhone app link carries fuel calibration and clock sync. */
+static void phone_toggle_cb(lv_event_t *e)
+{
+    (void)e;
+    map_ble_state s = map_ble_status();
+    if (s == MAP_CONNECTED || s == MAP_ADVERTISING) map_ble_stop(); else map_ble_pair();
+}
 static void slider_cb(lv_event_t *e)
 {
     lv_obj_t *slider = lv_event_get_target(e);
@@ -294,7 +287,7 @@ void settings_brightness_restore(void)
 }
 static void show_page(settings_page p)
 {
-    current = p; menu_panel = status_text = ble_btn_label = NULL;
+    current = p; menu_panel = status_text = ble_btn_label = phone_text = phone_btn_label = NULL;
     lv_obj_clean(screen);
     if (p == SETTINGS_MENU) {
         text_at("设置", -178, &lv_font_montserrat_24, 0xffffff);
@@ -311,23 +304,8 @@ static void show_page(settings_page p)
         menu_button("蓝牙", 2, ble_cb, 0x24313c);
         menu_button("亮度", 3, brightness_cb, 0x24313c);
         menu_button("音量", 4, audio_cb, 0x24313c);
-        menu_button("定位模式", 5, map_cb, 0x24313c);
-        menu_button("电源设置", 6, car_usb_cb, 0x24313c);
-        menu_button("关机", 7, power_off_cb, 0x342321);
-    } else if (p == SETTINGS_MAP) {
-        text_at("定位模式", -166, &lv_font_montserrat_24, 0xffffff);
-        text_at("日本 / 靠左行驶", -128, &lv_font_montserrat_12, 0xa3afb8);
-        const char *names[]={"驾车 / 日本", "自动 / 按速度判断", "自由定位"};
-        map_position_mode selected=nav_ui_position_mode();
-        for(unsigned i=0;i<3;i++){
-            lv_obj_t *label=button_at(names[i],0,-65+(int)i*60,260,48,map_mode_cb,(void *)(intptr_t)i);
-            if(i==(unsigned)selected)lv_obj_set_style_bg_color(lv_obj_get_parent(label),lv_color_hex(0x176c61),0);
-        }
-        lv_obj_t *engine_label=button_at(nav_ui_map_engine()?"地图引擎：新 / 车头朝上":"地图引擎：旧",0,104,260,40,map_engine_cb,NULL);
-        if(nav_ui_map_engine())lv_obj_set_style_bg_color(lv_obj_get_parent(engine_label),lv_color_hex(0x176c61),0);
-        status_text=text_at(selected==MAP_POSITION_CAR?"停车时保持道路锁定":
-            selected==MAP_POSITION_AUTO?"按速度估计，无法识别出行方式":"仅用卫星定位，不匹配道路",-102,&lv_font_montserrat_12,0xa3afb8);
-        button_at("返回",0,151,150,42,menu_cb,NULL);
+        menu_button("电源设置", 5, car_usb_cb, 0x24313c);
+        menu_button("关机", 6, power_off_cb, 0x342321);
     } else if (p == SETTINGS_WIFI) {
         text_at("无线网络", -165, &lv_font_montserrat_24, 0xffffff);
         status_text = text_at("就绪", -130, &lv_font_montserrat_12, 0xa3afb8);
@@ -349,11 +327,14 @@ static void show_page(settings_page p)
         button_at("返回", 70, 136, 128, 36, menu_cb, NULL);
         previous_wifi = (wifi_status)-1;
     } else if (p == SETTINGS_BLE) {
-        text_at("蓝牙", -130, &lv_font_montserrat_24, 0xffffff);
-        text_at("OBDLink CX", -82, &lv_font_montserrat_18, 0xa3afb8);
-        status_text = text_at("正在启动", -42, &lv_font_montserrat_16, 0xffffff);
-        ble_btn_label = button_at("连接", 0, 23, 220, 48, ble_toggle_cb, NULL);
-        button_at("返回", 0, 105, 150, 40, menu_cb, NULL);
+        text_at("蓝牙", -165, &lv_font_montserrat_24, 0xffffff);
+        text_at("OBDLink CX", -126, &lv_font_montserrat_18, 0xa3afb8);
+        status_text = text_at("正在启动", -96, &lv_font_montserrat_16, 0xffffff);
+        ble_btn_label = button_at("连接", 0, -52, 220, 44, ble_toggle_cb, NULL);
+        text_at("手机 App", 2, &lv_font_montserrat_18, 0xa3afb8);
+        phone_text = text_at("未连接", 32, &lv_font_montserrat_16, 0xffffff);
+        phone_btn_label = button_at("连接", 0, 76, 220, 44, phone_toggle_cb, NULL);
+        button_at("返回", 0, 140, 150, 40, menu_cb, NULL);
     } else if (p == SETTINGS_AUDIO) {
         audio_save_failed = false;
         text_at("音量", -153, &lv_font_montserrat_24, 0xffffff);
@@ -444,6 +425,10 @@ static void settings_poll(lv_timer_t *t)
         char failure[64];if(cx_ble_is_enabled()&&(s==CX_FAILED||s==CX_RETRY_WAIT)){cx_ble_failure_text(failure,sizeof(failure));name=failure;}
         ui_label_text(status_text, name);
         ui_label_text(ble_btn_label, cx_ble_is_enabled() ? "断开" : "连接");
+        map_ble_state phone = map_ble_status();
+        ui_label_text(phone_text, phone == MAP_CONNECTED ? "已连接" : phone == MAP_ADVERTISING ? "等待手机连接" :
+            phone == MAP_FAILED ? "失败 / 请重试" : "未连接");
+        ui_label_text(phone_btn_label, phone == MAP_CONNECTED ? "断开" : phone == MAP_ADVERTISING ? "取消" : "连接");
     }
 }
 void settings_ui_init(lv_obj_t *home)

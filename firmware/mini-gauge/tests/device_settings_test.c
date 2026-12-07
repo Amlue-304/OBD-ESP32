@@ -20,13 +20,12 @@ void cx_ble_start(void){} void cx_ble_set_enabled(bool a){(void)a;} bool cx_ble_
 void obd_runtime_user_enable(bool enabled){(void)enabled;}
 #include "device_services.h"
 #include "obd_transport.h"
-#include "nav_ui.h"
-static map_position_mode test_map_mode=MAP_POSITION_CAR;
-map_position_mode nav_ui_position_mode(void){return test_map_mode;}
-bool nav_ui_set_position_mode(map_position_mode mode){test_map_mode=mode;return true;}
-static bool test_map_engine=true;
-bool nav_ui_map_engine(void){return test_map_engine;}
-bool nav_ui_set_map_engine(bool enabled){test_map_engine=enabled;return true;}
+#include "map_ble.h"
+static map_ble_state test_phone=MAP_OFF;
+static int test_pairs, test_stops;
+map_ble_state map_ble_status(void){return test_phone;}
+bool map_ble_pair(void){test_pairs++;test_phone=MAP_ADVERTISING;return true;}
+void map_ble_stop(void){test_stops++;test_phone=MAP_OFF;}
 bool obd_transport_polling_enabled(void){return false;}
 static int test_volume=35, test_brightness, test_tones, test_saves;
 static bool test_mute, test_off;
@@ -78,7 +77,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  assert(power_bounds.y1>=panel_bounds.y1&&power_bounds.y2<=panel_bounds.y2);
  save("/tmp/mini-device-settings.ppm");
  show_page(SETTINGS_BRIGHTNESS);lv_obj_send_event(find_button("- 10%"),LV_EVENT_CLICKED,NULL);assert(test_brightness==60);
- show_page(SETTINGS_MENU);assert(find_button("定位模式")&&find_button("电源设置"));
+ show_page(SETTINGS_MENU);assert(!find_button("定位模式")&&find_button("电源设置"));
  lv_obj_send_event(find_button("电源设置"),LV_EVENT_CLICKED,NULL);assert(current==SETTINGS_CAR_USB);
  assert(!strcmp(lv_label_get_text(status_text),"USB 已连接 / 不自动关机"));
  lv_obj_send_event(find_button("电池关机：关闭"),LV_EVENT_CLICKED,NULL);
@@ -105,12 +104,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  lv_obj_send_event(find_button("电池关机：开启"),LV_EVENT_CLICKED,NULL);
  assert(!test_car_usb.enabled&&find_button("电池关机：关闭"));
  show_page(SETTINGS_MENU);
- lv_obj_send_event(find_button("定位模式"),LV_EVENT_CLICKED,NULL);assert(current==SETTINGS_MAP);
- assert(test_map_mode==MAP_POSITION_CAR&&find_button("驾车 / 日本")&&find_button("自动 / 按速度判断")&&find_button("自由定位"));
- lv_obj_send_event(find_button("自由定位"),LV_EVENT_CLICKED,NULL);assert(test_map_mode==MAP_POSITION_FREE);
- lv_obj_send_event(find_button("自动 / 按速度判断"),LV_EVENT_CLICKED,NULL);assert(test_map_mode==MAP_POSITION_AUTO);
- lv_obj_send_event(find_button("驾车 / 日本"),LV_EVENT_CLICKED,NULL);assert(test_map_mode==MAP_POSITION_CAR);
- draw();save("/tmp/mini-device-map-mode.ppm");
+ show_page(SETTINGS_BLE);draw();assert(find_button("连接"));lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_pairs==1&&!strcmp(lv_label_get_text(phone_btn_label),"取消")&&!strcmp(lv_label_get_text(phone_text),"等待手机连接"));test_phone=MAP_CONNECTED;settings_poll(NULL);draw();assert(!strcmp(lv_label_get_text(phone_btn_label),"断开")&&!strcmp(lv_label_get_text(phone_text),"已连接"));save("/tmp/mini-device-bluetooth.ppm");lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_stops==1&&!strcmp(lv_label_get_text(phone_btn_label),"连接"));
  show_page(SETTINGS_BRIGHTNESS);assert(find_button("屏幕保护"));
  lv_obj_send_event(find_button("屏幕保护"),LV_EVENT_CLICKED,NULL);assert(current==SETTINGS_CARE);
  assert(find_button("自动熄屏：3 分钟")&&find_button("行驶时：保持常亮")&&find_button("像素偏移：开启"));
@@ -123,4 +117,4 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  lv_obj_send_event(find_button("像素偏移：开启"),LV_EVENT_CLICKED,NULL);assert(find_button("像素偏移：关闭"));
  lv_obj_send_event(find_button("像素偏移：关闭"),LV_EVENT_CLICKED,NULL);assert(find_button("像素偏移：开启"));
  draw();save("/tmp/mini-device-screen-care.ppm");
- puts("Wi-Fi/keypad regression, volume, mute, power, brightness and map-mode UI checks passed");return 0;}
+ puts("Wi-Fi/keypad regression, volume, mute, power, brightness and phone-link UI checks passed");return 0;}

@@ -19,18 +19,3 @@ typedef struct { int64_t deadline_ms; unsigned attempts; } idle_return_state;
 bool idle_return_delay_valid(uint8_t minutes);
 bool idle_return_update(idle_return_state *state, uint8_t minutes,
                           bool idle, int64_t now_ms);
-#define MAP_STATIONARY_RETURN_MINUTES 5
-typedef struct {
-    bool fresh;
-    int32_t latitude_e7, longitude_e7;
-    uint16_t speed_cm_s, accuracy_cm;
-} map_location_sample;
-typedef struct {
-    idle_return_state timer;
-    bool anchor_valid;
-    int32_t anchor_latitude_e7, anchor_longitude_e7;
-    uint16_t anchor_accuracy_cm;
-} map_stationary_state;
-/* Runs on the Map screen regardless of route or configurable idle-return setting. */
-bool map_stationary_update(map_stationary_state *state, bool map_active,
-                           map_location_sample sample, int64_t now_ms);

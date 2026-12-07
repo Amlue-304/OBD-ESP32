@@ -28,7 +28,7 @@ enum MonitorModule: String, CaseIterable, Identifiable {
 
 struct AppRootView: View {
     let connection: OBDConnection
-    @StateObject private var round = MapCompanion()
+    @StateObject private var round = RoundCompanion()
     @State private var showingOBD = false
     @State private var showingRound = false
     @State private var initialInstrument: MonitorModule?
@@ -37,7 +37,7 @@ struct AppRootView: View {
         self.connection = connection
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--map") { _showingRound = State(initialValue: true) }
+        if arguments.contains("--round") { _showingRound = State(initialValue: true) }
         if let index = arguments.firstIndex(of: "--module"), index + 1 < arguments.count,
            let instrument = MonitorModule(rawValue: arguments[index + 1]) {
             _initialInstrument = State(initialValue: instrument)
@@ -79,7 +79,7 @@ struct AppRootView: View {
 
 private struct PhoneOBDModuleView: View {
     @ObservedObject var connection: OBDConnection
-    let round: MapCompanion
+    let round: RoundCompanion
     let openRound: () -> Void
     let close: () -> Void
     @State private var instrument: MonitorModule?
@@ -87,7 +87,7 @@ private struct PhoneOBDModuleView: View {
     @State private var selectedDevice = false
     @State private var showDemoSettings = false
 
-    init(connection: OBDConnection, round: MapCompanion, initialInstrument: MonitorModule?,
+    init(connection: OBDConnection, round: RoundCompanion, initialInstrument: MonitorModule?,
          openRound: @escaping () -> Void, close: @escaping () -> Void) {
         self.connection = connection
         self.round = round
@@ -102,7 +102,7 @@ private struct PhoneOBDModuleView: View {
             case .speedometer:
                 DashboardView(connection: connection, openConnection: beginConnection, goHome: returnToOBD)
             case .fuel:
-                FuelView(connection: connection, mapCompanion: round,
+                FuelView(connection: connection, round: round,
                          connect: beginConnection, openMap: openRound, goHome: returnToOBD)
             case .engine, .vehicle:
                 if let instrument {
