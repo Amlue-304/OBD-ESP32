@@ -1,0 +1,24 @@
+.venv/
+__pycache__/
+logs/
+build/
+local/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# Build and dependency state.
+firmware/*/build/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/mini-gauge/managed_components
+
+# Working sources for artwork (large Blender/icon sources stay local).
+ios/IconSource/
+tools/blender/
+output/
+
+# Personal boot animation / voice overrides (see README).
+firmware/mini-gauge/main/*.local.bin
+firmware/mini-gauge/main/audio/*.local.pcm

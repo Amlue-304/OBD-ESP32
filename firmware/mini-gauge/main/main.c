@@ -1,0 +1,306 @@
+#include "ui_updates.h"
+#include "bsp/esp-bsp.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "lvgl.h"
+#include "cx_ble.h"
+#include "telemetry.h"
+#include "settings_ui.h"
+#include "nav_ui.h"
+#include "display_setup.h"
+#include "device_services.h"
+#include "dashboard_ui.h"
+#include "pixel_home.h"
+#include "boot_animation.h"
+#include "obd_transport.h"
+#include "obd_runtime.h"
+#include "nvs_flash.h"
+#include "screen_care.h"
+#include "fuel_calibration.h"
+#ifdef OBD_DESK_BENCH
+#include "obd.h"
+#endif
+#include <stdio.h>
+
+static const char *TAG = "mini_gauge";
+static unsigned page;
+static telemetry data;
+static lv_obj_t *home_screen, *gauge_screen;
+static lv_obj_t *title_label, *value_label, *unit_label, *detail_label;
+static lv_obj_t *mode_label, *status_label;
+static dashboard_arc_motion arc_motion;
+static void update_ui(lv_timer_t *timer);
+static bool obd_ready;
+static enum { OBD_AUTO, OBD_FORCED_ON, OBD_FORCED_OFF } obd_override;
+static void sync_obd(void);
+#ifdef OBD_DESK_BENCH
+static bool bench_running;
+#endif
+
+static void finish_boot_animation(void *context)
+{
+    lv_obj_t *boot_screen = context;
+    lv_screen_load(home_screen);
+    sync_obd();
+    lv_obj_delete_async(boot_screen);
+}
+
+static void sync_obd(void)
+{
+    if(!obd_ready)return;
+    lv_obj_t *active=lv_screen_active();
+    bool wanted=obd_override!=OBD_FORCED_OFF;
+    obd_poll_mode mode=!wanted ? OBD_POLL_OFF : active==gauge_screen ? OBD_POLL_FULL :
+        active==home_screen ? OBD_POLL_HOME : nav_ui_is_open() ? OBD_POLL_PAUSED : OBD_POLL_SPEED;
+    if(obd_transport_mode()!=mode)obd_transport_set_mode(mode);
+    if(cx_ble_is_enabled()!=wanted)cx_ble_set_enabled(wanted);
+}
+
+void obd_runtime_user_enable(bool enabled)
+{
+    obd_override=enabled ? OBD_FORCED_ON : OBD_FORCED_OFF;
+    sync_obd();
+}
+
+typedef struct { const char *title, *unit; metric_id primary, secondary;
+                 const char *secondary_name, *secondary_unit; unsigned arc_max; } page_config;
+static const page_config pages[] = {
+    {"发动机转速", "rpm", METRIC_RPM, METRIC_COUNT, NULL, NULL, 7000},
+    {"车速", "km/h", METRIC_SPEED, METRIC_COUNT, NULL, NULL, 240},
+    {"冷却液温度", "°C", METRIC_COOLANT, METRIC_OIL, "机油温度", "°C", 150},
+    {"增压压力", "bar", METRIC_BOOST, METRIC_BAROMETRIC, "大气压力", "kPa", 200},
+    {"进气温度", "°C", METRIC_INTAKE_TEMP, METRIC_AMBIENT_TEMP, "车外温度", "°C", 120},
+    {"ECU 电压", "V", METRIC_VOLTAGE, METRIC_COUNT, NULL, NULL, 16},
+    {"燃油余量", "%", METRIC_FUEL, METRIC_COUNT, NULL, NULL, 100}
+};
+#define PAGE_COUNT (sizeof(pages) / sizeof(pages[0]))
+
+static void retry_connection(lv_event_t *event)
+{
+    (void)event;
+    telemetry_clear(&data);
+    obd_override=OBD_AUTO;
+    obd_transport_set_mode(OBD_POLL_OFF);
+    cx_ble_set_enabled(false);
+    sync_obd();
+    update_ui(NULL);
+}
+static void next_page(lv_event_t *event) { (void)event; page = (page + 1) % PAGE_COUNT; update_ui(NULL); }
+static void swipe_page(lv_event_t *event)
+{
+    int step=dashboard_swipe_step(event);
+    if(!step)return;
+    page=(page+PAGE_COUNT+step)%PAGE_COUNT;
+    update_ui(NULL);
+}
+static void go_home(lv_event_t *event)
+{
+    (void)event;
+    telemetry_clear(&data);
+    lv_screen_load(home_screen);
+    sync_obd();
+}
+static void open_gauge(lv_event_t *event)
+{
+    (void)event;
+    page=0;
+    if(obd_override==OBD_FORCED_OFF)obd_override=OBD_AUTO;
+    telemetry_clear(&data);
+    fuel_calibration_clear_sample();
+    dashboard_arc_update(&arc_motion, pages[page].arc_max, 0, false);
+    lv_screen_load(gauge_screen);
+    sync_obd();
+    update_ui(NULL);
+}
+static void open_navigation(lv_event_t *event) { (void)event; nav_ui_open(); sync_obd(); }
+static void open_settings(lv_event_t *event) { (void)event; settings_ui_open(); sync_obd(); }
+static void render_readings(int64_t now_ms, cx_status state)
+{
+    char text[64];
+    double raw_fuel;
+    if (telemetry_get(&data, METRIC_FUEL, now_ms, 5000, &raw_fuel))
+        fuel_calibration_note_sample(raw_fuel, data.samples[METRIC_FUEL].timestamp_ms);
+    const page_config *config = &pages[page];
+    ui_label_text(title_label, config->title);
+    ui_label_text(unit_label, config->unit);
+    double primary, secondary;
+    bool has_primary = telemetry_get(&data, config->primary, now_ms, 5000, &primary);
+    bool has_secondary = config->secondary != METRIC_COUNT &&
+        telemetry_get(&data, config->secondary, now_ms, 5000, &secondary);
+    if (has_primary && config->primary == METRIC_FUEL) primary = fuel_calibration_display(primary);
+    if(state==CX_STREAMING && !has_primary && !has_secondary){
+        ui_label_text(mode_label,"等待车辆数据");
+        lv_obj_remove_flag(mode_label,LV_OBJ_FLAG_HIDDEN);
+    }else lv_obj_add_flag(mode_label,LV_OBJ_FLAG_HIDDEN);
+    if (has_primary) {
+        if (config->primary == METRIC_VOLTAGE) snprintf(text, sizeof(text), "%.2f", primary);
+        else if (config->primary == METRIC_BOOST) snprintf(text, sizeof(text), "%.1f", primary > -0.05 && primary < 0.05 ? 0.0 : primary);
+        else snprintf(text, sizeof(text), "%.0f", primary);
+        if(ui_label_text(value_label, text))screen_care_note_content();
+        double arc_value = config->primary == METRIC_BOOST ? primary * 100 : primary;
+        dashboard_arc_update(&arc_motion, config->arc_max, (int32_t)arc_value, true);
+    } else {
+        if(ui_label_text(value_label, "--"))screen_care_note_content();
+        dashboard_arc_update(&arc_motion, config->arc_max, 0, false);
+    }
+    if (config->secondary == METRIC_COUNT) text[0] = '\0';
+    else if (has_secondary && config->secondary == METRIC_BOOST)
+        snprintf(text, sizeof(text), "%s  %.1f %s", config->secondary_name, secondary > -0.05 && secondary < 0.05 ? 0.0 : secondary, config->secondary_unit);
+    else if (has_secondary) snprintf(text, sizeof(text), "%s  %.0f %s", config->secondary_name, secondary, config->secondary_unit);
+    else snprintf(text, sizeof(text), "%s  -- %s", config->secondary_name, config->secondary_unit);
+    if(ui_label_text(detail_label, text))screen_care_note_content();
+    const char *message = state == CX_CANDIDATE ? "发现 CX / 尚未连接" :
+        state == CX_SCANNING ? "正在搜索 OBDLink CX" :
+        state == CX_CONNECTING ? "正在连接 CX" :
+        state == CX_PAIRING ? "正在配对 / 加密" :
+        state == CX_DISCOVERING ? "正在检查 CX 服务" :
+        state == CX_READY ? "正在初始化 OBD" :
+        state == CX_STREAMING ? "" :
+        state == CX_STOPPING ? "正在断开" :
+        state == CX_FAILED ? "蓝牙连接失败 / 请重连" : "蓝牙启动中";
+    if(state==CX_FAILED||state==CX_RETRY_WAIT){cx_ble_failure_text(text,sizeof(text));message=text;}
+    if(state==CX_STREAMING)lv_obj_add_flag(status_label,LV_OBJ_FLAG_HIDDEN);
+    else {ui_label_text(status_label, message);lv_obj_remove_flag(status_label,LV_OBJ_FLAG_HIDDEN);}
+}
+static void update_ui(lv_timer_t *timer)
+{
+    (void)timer;
+    sync_obd();
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    if(lv_screen_active()==home_screen && !device_screen_is_off())pixel_home_tick(now_ms);
+    if (lv_screen_active() != gauge_screen || device_screen_is_off()) return;
+#ifdef OBD_DESK_BENCH
+    if (bench_running) return;
+#endif
+    cx_status state = cx_ble_status();
+    if (state == CX_STREAMING && cx_ble_is_enabled()) {
+        if (!obd_transport_snapshot(&data)) telemetry_clear(&data);
+    } else { telemetry_clear(&data); fuel_calibration_clear_sample(); }
+    render_readings(now_ms,state);
+}
+#ifdef OBD_DESK_BENCH
+enum { BENCH_RPM_STEPS = 25 };
+static unsigned bench_step, bench_frames, bench_intervals, bench_total_us, bench_min_us, bench_max_us, bench_long;
+static uint32_t bench_motion_start, bench_last_us, bench_pending_us, bench_pending_motion;
+static lv_value_precise_t bench_last_angle, bench_pending_angle;
+static bool bench_pending, bench_waiting_temperature, bench_temp_presented;
+
+static void bench_collect_transfer(void)
+{
+    uint32_t now=gauge_display_last_flush_us();
+    if (!bench_pending || now==bench_pending_us) return;
+    bench_pending=false;
+    if (bench_waiting_temperature) {
+        if (!bench_temp_presented) {
+            bench_temp_presented=true;
+            ESP_LOGI("obd_bench","Temperature displayed: %s %s | %s",
+                     lv_label_get_text(title_label),lv_label_get_text(value_label),
+                     lv_label_get_text(detail_label));
+        }
+        return;
+    }
+    if (bench_pending_angle==bench_last_angle) return;
+    bench_last_angle=bench_pending_angle;
+    if (!bench_pending_motion) return;
+    if (bench_motion_start==bench_pending_motion) {
+        unsigned gap=now-bench_last_us;
+        bench_intervals++;
+        bench_total_us+=gap;
+        if (!bench_min_us || gap<bench_min_us) bench_min_us=gap;
+        if (gap>bench_max_us) bench_max_us=gap;
+        bench_long+=gap>40000;
+    }
+    bench_motion_start=bench_pending_motion;
+    bench_last_us=now;
+    bench_frames++;
+}
+
+static void bench_refresh(lv_event_t *event)
+{
+    if (!bench_running || lv_screen_active()!=gauge_screen) return;
+    bench_collect_transfer();
+    /* LVGL has finished waiting for the preceding stripe before this event. */
+    lv_display_t *display=lv_event_get_target(event);
+    if (!lv_display_flush_is_last(display)) return;
+    bench_pending=true;
+    bench_pending_us=gauge_display_last_flush_us();
+    bench_pending_angle=lv_arc_get_angle_end(arc_motion.arc);
+    bench_pending_motion=arc_motion.started_at;
+    bench_waiting_temperature=bench_step>BENCH_RPM_STEPS;
+}
+
+static void bench_sample(metric_id metric, uint8_t pid, const char *response, int64_t now_ms)
+{
+    double reading;
+    if (obd_parse_metric(response,pid,&reading))
+        data.samples[metric]=(metric_sample){reading,now_ms,true};
+}
+
+static void bench_tick(lv_timer_t *timer)
+{
+    static const char *const rpm[]={
+        "7E8 04 41 0C 0A F0\r>", "7E8 04 41 0C 24 66\r>",
+        "7E8 04 41 0C 19 D4\r>", "7E8 04 41 0C 24 66\r>"
+    };
+    if (!bench_running) {
+        if (lv_screen_active()!=home_screen) return;
+        bench_running=true;
+        open_gauge(NULL);
+        ESP_LOGI("obd_bench","Replaying recorded ECU replies");
+    }
+    int64_t now_ms=esp_timer_get_time()/1000;
+    bench_collect_transfer();
+    if (bench_step<BENCH_RPM_STEPS) {
+        bench_sample(METRIC_RPM,0x0c,rpm[bench_step % (sizeof(rpm)/sizeof(rpm[0]))],now_ms);
+    } else if (bench_step==BENCH_RPM_STEPS) {
+        ESP_LOGI("obd_bench","Animation frames=%u intervals=%u total_us=%u min_us=%u max_us=%u over_40ms=%u",
+                 bench_frames,bench_intervals,bench_total_us,bench_min_us,bench_max_us,bench_long);
+        page=4;
+        bench_sample(METRIC_INTAKE_TEMP,0x0f,"7E8 03 41 0F 4B\r>",now_ms);
+        bench_sample(METRIC_AMBIENT_TEMP,0x46,"7E8 03 41 46 3A\r>",now_ms);
+        lv_timer_set_period(timer,5000);
+    } else {
+        bench_running=false;
+        go_home(NULL);
+        lv_timer_delete(timer);
+        return;
+    }
+    bench_step++;
+    render_readings(now_ms,CX_STREAMING);
+}
+#endif
+void app_main(void)
+{
+    if (!gauge_display_start()) { ESP_LOGE(TAG, "Display init failed"); return; }
+    ESP_ERROR_CHECK(bsp_display_lock(-1));
+    if (nvs_flash_init() != ESP_OK) ESP_LOGW(TAG, "Settings storage unavailable");
+    fuel_calibration_init();
+    settings_brightness_restore();
+    lv_obj_t *boot_screen=lv_screen_active();
+    dashboard_view view=dashboard_ui_create(lv_obj_create(NULL),go_home,retry_connection,next_page,swipe_page);
+    gauge_screen=view.screen;title_label=view.title;value_label=view.value;
+    screen_care_register_driving(gauge_screen);
+    unit_label=view.unit;detail_label=view.detail;mode_label=view.mode;status_label=view.status;
+    dashboard_arc_init(&arc_motion, view.arc);
+    update_ui(NULL);
+    lv_timer_create(update_ui,250,NULL);
+    home_screen=home_ui_create(open_gauge,open_navigation,open_settings);
+    device_services_init(home_screen);
+    device_services_home_page_changed(home_ui_pixel_visible());
+    device_idle_register_obd_screen(gauge_screen, go_home);
+    settings_ui_init(home_screen);
+    nav_ui_init(home_screen);
+#ifdef OBD_DESK_BENCH
+    lv_display_add_event_cb(lv_display_get_default(),bench_refresh,LV_EVENT_FLUSH_START,NULL);
+    lv_timer_create(bench_tick,350,NULL);
+#endif
+    if(!boot_animation_start(boot_screen, finish_boot_animation, boot_screen))
+        finish_boot_animation(boot_screen);
+    bsp_display_unlock();
+    if (obd_transport_init()) {
+        cx_ble_start();obd_ready=true;
+        ESP_ERROR_CHECK(bsp_display_lock(-1));sync_obd();bsp_display_unlock();
+    }
+    else { cx_ble_set_unavailable(); ESP_LOGE(TAG, "OBD transport not available"); }
+    ESP_LOGI(TAG, "Multi-page gauge started");
+}

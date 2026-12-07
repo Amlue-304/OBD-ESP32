@@ -1,0 +1,28 @@
+esp32-obd 非商业许可 / Non-Commercial License
+
+Copyright (c) 2026 esp32-obd contributors
+
+本许可适用于本仓库中由 esp32-obd 贡献者享有权利的代码、固件、脚本、文档和原创素材。
+第三方代码、字体、地图数据等继续适用各自的许可，见 THIRD_PARTY_NOTICES.md。
+其中改编自 MotoNav 的文件同时须遵守 firmware/mini-gauge/third_party/MOTONAV_LICENSE。
+
+一、允许
+1. 为非商业目的查看、下载、学习、编译、修改和自用。
+2. 免费分享原版或修改版，但须：保留本许可和所有版权声明；注明项目来源；明确标注修改内容。
+
+二、禁止（未经权利人事先书面许可）
+任何商业使用，包括但不限于：出售或收费提供源码、固件、安装包；收费代编译、代安装、代刷；
+随硬件、整机或套件销售或作为商品卖点；以会员、付费下载等方式变相收费；更名换标后转售。
+修改、重新签名、更换包名或重新包装不解除上述限制。
+
+三、免责
+本项目按“现状”提供，不提供任何明示或默示的保证。使用者须自行验证设备兼容性并遵守当地交通法规，
+请在停车状态下操作设备。因使用本项目造成的任何损失，贡献者不承担责任。
+
+---
+
+English summary: you may use, study, modify and share this project free of charge
+for non-commercial purposes, keeping this notice, the copyright notices and the
+project source, and marking your changes. Any commercial use requires prior
+written permission. Provided "as is", without warranty of any kind. The Chinese
+text above is authoritative.
