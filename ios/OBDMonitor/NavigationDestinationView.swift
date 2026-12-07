@@ -136,7 +136,7 @@ struct NavigationControls: View {
                     .disabled(!model.ready || !model.sharing)
             }
             DisclosureGroup("路线服务与数据来源") {
-                Text("预览使用 FOSSGIS 的 Valhalla（避开高速）和 OSRM（常规路线）。预览与重算会发送当前位置和目的地，重算沿用所选路线的服务。地图 © OpenStreetMap 贡献者。")
+                Text("预览使用 FOSSGIS 的 Valhalla（避开高速）和 OSRM（常规路线）；这两个服务失败时改用 Apple 地图。预览与重算会把当前位置和目的地发给这些服务。地图 © OpenStreetMap 贡献者。")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("地图纠错", destination: URL(string: "https://www.openstreetmap.org/fixthemap")!).font(.caption)
             }
@@ -163,6 +163,9 @@ struct NavigationControls: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mode.title).font(.headline)
                             Text(estimate(route)).font(.subheadline)
+                            if route.source == .apple {
+                                Text("来自 \(route.source.title)，转向由路线形状推算").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
                     }
@@ -179,7 +182,7 @@ struct NavigationControls: View {
             }
         }
         if !comparison.available.isEmpty {
-            Text("预计用时未计实时路况。").font(.footnote).foregroundStyle(.secondary)
+            Text(comparison.available.contains { $0.route.source == .apple } ? "OpenStreetMap 路线的用时未计实时路况；Apple 地图路线的用时含路况估计。" : "预计用时未计实时路况。").font(.footnote).foregroundStyle(.secondary)
             NavigationRoutePreview(routes: comparison.available, selected: comparison.selection)
             Button("开始导航") { model.startSelectedRoute() }
                 .buttonStyle(.borderedProminent)

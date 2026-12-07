@@ -720,7 +720,7 @@ final class MapCompanion: NSObject, ObservableObject, CBCentralManagerDelegate, 
         navigationStatus = "正在计算两条路线"
         let origin = NavCoordinate(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
         navigationTask = Task { @MainActor [weak self] in
-            guard let comparison = try? await NavRouteService().compare(from: origin, to: destination.coordinate),
+            guard let comparison = try? await NavRouteService.app.compare(from: origin, to: destination.coordinate),
                   let self, self.navigationTaskID == requestID, !Task.isCancelled else { return }
             self.navigationPlanning = false
             self.navigationTask = nil
@@ -737,7 +737,7 @@ final class MapCompanion: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let origin = NavCoordinate(latitude: loc.coordinate.latitude, longitude: loc.coordinate.longitude)
         navigationTask = Task { @MainActor [weak self] in
             do {
-                let result = try await NavRouteService().route(from: origin, to: destination.coordinate, preference: preference)
+                let result = try await NavRouteService.app.route(from: origin, to: destination.coordinate, preference: preference)
                 guard let self, self.navigationTaskID == requestID, !Task.isCancelled else { return }
                 self.navigationPlanning = false; self.navigationTask = nil
                 guard self.navigationActive, self.navigationGuidance.offRoute,

@@ -30,6 +30,18 @@ struct NavStep {
     let name: String
     let seconds: Double
 }
+enum NavRouteSource: Equatable {
+    case openStreetMap, apple
+    var title: String { self == .apple ? "Apple 地图" : "OpenStreetMap" }
+}
+/// Provider-neutral step: geometry from the maneuver to the next one.
+/// The final step is the arrival (turn 9) with the endpoint as its geometry.
+struct NavRawStep {
+    let coordinates: [NavCoordinate]
+    let turn: UInt8
+    let name: String
+    let seconds: Double
+}
 struct NavRoute {
     let points: [NavCoordinate]
     let displayPoints: [NavCoordinate]
@@ -38,6 +50,7 @@ struct NavRoute {
     let steps: [NavStep]
     let meters: Double
     let seconds: Double
+    var source: NavRouteSource = .openStreetMap
     var length: Double { cumulative.last ?? 0 }
     /// A point beyond the upcoming junction for warming the close-turn map.
     func postTurnMapPoint(for guidance: NavGuidance) -> NavCoordinate? {
@@ -90,6 +103,11 @@ struct NavRouteComparison {
 }
 enum NavFailure: LocalizedError {
     case noSegment, noRoute, noMotorwayFreeRoute, message(String)
+    /// The provider answered that no usable route exists, as opposed to a service error.
+    var isRouteAnswer: Bool {
+        if case .message = self { return false }
+        return true
+    }
     var errorDescription: String? {
         switch self {
         case .noSegment: return "起点或终点附近没有匹配的驾车道路，请靠近道路或重新选点"
@@ -121,7 +139,37 @@ struct NavRouteService {
             return .failure(error as? NavFailure ?? .message("路线服务连接失败，请检查手机网络后重试"))
         }
     }
+    typealias Provider = @Sendable (NavCoordinate, NavCoordinate, NavRoutePreference) async throws -> NavRoute
+    /// Second routing provider, tried when the OpenStreetMap service fails.
+    var fallback: Provider?
+
     func route(from: NavCoordinate, to: NavCoordinate, preference: NavRoutePreference) async throws -> NavRoute {
+        _ = try Self.url(from: from, to: to, preference: preference)  // range check before either provider
+        let fallback = fallback.map { provider in { try await provider(from, to, preference) } }
+        return try await Self.withFallback({ try await openStreetMapRoute(from: from, to: to, preference: preference) }, fallback)
+    }
+    /// Uses the fallback after any primary failure except cancellation.
+    /// If both fail, a definite "no route here" answer wins over a service
+    /// error, so reroute waits for movement instead of retrying; otherwise
+    /// the primary's error is kept.
+    static func withFallback(_ primary: () async throws -> NavRoute,
+                             _ fallback: (() async throws -> NavRoute)?) async throws -> NavRoute {
+        do {
+            return try await primary()
+        } catch {
+            guard let fallback, !(error is CancellationError) else { throw error }
+            try Task.checkCancellation()
+            do {
+                return try await fallback()
+            } catch let second {
+                if second is CancellationError { throw second }
+                if let first = error as? NavFailure, first.isRouteAnswer { throw first }
+                if let other = second as? NavFailure, other.isRouteAnswer { throw other }
+                throw error
+            }
+        }
+    }
+    private func openStreetMapRoute(from: NavCoordinate, to: NavCoordinate, preference: NavRoutePreference) async throws -> NavRoute {
         try Task.checkCancellation()
         var request = URLRequest(url: try Self.url(from: from, to: to, preference: preference), timeoutInterval: 30)
         request.setValue("ESP32-OBD-Monitor/1.0 (open-source dashboard)", forHTTPHeaderField: "User-Agent")
@@ -249,7 +297,6 @@ struct NavRouteService {
               r.duration.isFinite, r.duration >= 0, r.duration <= 604800, r.legs.count == 1 else {
             throw NavFailure.message("未找到附近可通行的驾车路线")
         }
-        var points: [NavCoordinate] = [], steps: [NavStep] = []
         let sourceSteps = r.legs.flatMap(\.steps)
         guard sourceSteps.count >= 2, sourceSteps.count <= 2048 else { throw NavFailure.message("路线过于复杂，请分段导航") }
         if preference == .avoidMotorways {
@@ -262,20 +309,32 @@ struct NavRouteService {
                       }) else { throw NavFailure.noMotorwayFreeRoute }
             }
         }
+        guard sourceSteps.last?.maneuver.type == "arrive" else { throw NavFailure.message("路线终点无效，请重新选择") }
+        let raw = try sourceSteps.map { step -> NavRawStep in
+            guard step.geometry.coordinates.allSatisfy({ $0.count >= 2 }) else { throw NavFailure.message("路线坐标无效") }
+            return NavRawStep(coordinates: step.geometry.coordinates.map { NavCoordinate(latitude: $0[1], longitude: $0[0]) },
+                              turn: turn(step.maneuver.type, step.maneuver.modifier), name: step.name ?? "", seconds: step.duration)
+        }
+        return try build(raw, meters: r.distance, seconds: r.duration)
+    }
+    /// Shared by every provider: joins step geometry, anchors steps, and
+    /// simplifies the polyline sent to the round display.
+    static func build(_ sourceSteps: [NavRawStep], meters: Double, seconds: Double,
+                      source: NavRouteSource = .openStreetMap) throws -> NavRoute {
+        guard sourceSteps.count >= 2, sourceSteps.count <= 2048 else { throw NavFailure.message("路线过于复杂，请分段导航") }
+        var points: [NavCoordinate] = [], steps: [NavStep] = []
         for step in sourceSteps {
-            guard !step.geometry.coordinates.isEmpty, step.duration.isFinite, step.duration >= 0 else { throw NavFailure.message("路线数据不完整") }
+            guard !step.coordinates.isEmpty, step.seconds.isFinite, step.seconds >= 0 else { throw NavFailure.message("路线数据不完整") }
             let start = max(0, points.count - 1)
-            for xy in step.geometry.coordinates {
-                guard xy.count >= 2 else { throw NavFailure.message("路线坐标无效") }
-                let p = NavCoordinate(latitude: xy[1], longitude: xy[0])
+            for p in step.coordinates {
                 guard p.valid else { throw NavFailure.message("路线坐标无效") }
                 if let last = points.last, last.distance(to: p) > 5000 { throw NavFailure.message("路线存在断点，请重新规划") }
                 if points.last != p { points.append(p) }
                 guard points.count <= 30_000 else { throw NavFailure.message("路线过长，请分段导航") }
             }
-            steps.append(NavStep(index: start, turn: turn(step.maneuver.type, step.maneuver.modifier), name: String((step.name ?? "").prefix(80)), seconds: step.duration))
+            steps.append(NavStep(index: start, turn: step.turn, name: String(step.name.prefix(80)), seconds: step.seconds))
         }
-        guard points.count >= 2, points.first != points.last, sourceSteps.last?.maneuver.type == "arrive" else {
+        guard points.count >= 2, points.first != points.last, sourceSteps.last?.turn == 9 else {
             throw NavFailure.message("路线终点无效，请重新选择")
         }
         // Arrival's single coordinate belongs to the actual endpoint.
@@ -287,7 +346,62 @@ struct NavRouteService {
         if display.count > 2048 { display = simplifiedIndices(points, protected: protected, tolerance: 8) }
         guard display.count <= 2048 else { throw NavFailure.message("圆盘路线容量不足，请分段导航") }
         return NavRoute(points: points, displayPoints: display.map { points[$0] }, cumulative: cumulative,
-                        displayCumulative: display.map { cumulative[$0] }, steps: steps, meters: r.distance, seconds: r.duration)
+                        displayCumulative: display.map { cumulative[$0] }, steps: steps, meters: meters, seconds: seconds, source: source)
+    }
+    /// Turn code from geometry alone, for providers without maneuver types.
+    /// Bearings are measured about 20 m before and after the junction.
+    static func geometricTurn(incoming: NavCoordinate, junction: NavCoordinate, outgoing: NavCoordinate) -> UInt8 {
+        func bearing(_ a: NavCoordinate, _ b: NavCoordinate) -> Double {
+            let (x, y) = b.local(to: a); return atan2(x, y) * 180 / .pi
+        }
+        guard incoming.distance(to: junction) > 1, junction.distance(to: outgoing) > 1 else { return 0 }
+        let delta = (bearing(junction, outgoing) - bearing(incoming, junction) + 540).truncatingRemainder(dividingBy: 360) - 180
+        let size = abs(delta), right = delta > 0
+        switch size {
+        case ..<20: return 0
+        case ..<45: return right ? 4 : 3
+        case ..<135: return right ? 2 : 1
+        case ..<170: return right ? 6 : 5
+        default: return 7
+        }
+    }
+    /// Steps as (geometry, instruction, metres). Travel time is shared out by
+    /// distance; an arrival step is appended at the final coordinate.
+    static func geometricSteps(_ steps: [([NavCoordinate], String, Double)], meters: Double, seconds: Double) -> [NavRawStep] {
+        var raw: [NavRawStep] = [], travelled: [NavCoordinate] = []
+        for (coordinates, instruction, distance) in steps where !coordinates.isEmpty {
+            // A zero-length step (Apple's depart) would put a second anchor on
+            // the same point and hide the real upcoming maneuver.
+            guard zip(coordinates, coordinates.dropFirst()).contains(where: { $0.distance(to: $1) >= 1 }) else { continue }
+            var turn: UInt8 = 0
+            if !raw.isEmpty, let junction = coordinates.first,
+               let before = point(along: travelled, meters: 20, fromEnd: true),
+               let after = point(along: coordinates, meters: 20) {
+                turn = geometricTurn(incoming: before, junction: junction, outgoing: after)
+            }
+            let share = meters > 0 && distance.isFinite ? max(0, distance) / meters : 0
+            raw.append(NavRawStep(coordinates: coordinates, turn: turn, name: instruction, seconds: seconds * share))
+            travelled += coordinates
+        }
+        if let end = travelled.last { raw.append(NavRawStep(coordinates: [end], turn: 9, name: "", seconds: 0)) }
+        return raw
+    }
+
+    /// The point `meters` along `points` from the start (or the end, backwards).
+    static func point(along points: [NavCoordinate], meters: Double, fromEnd: Bool = false) -> NavCoordinate? {
+        let path = fromEnd ? Array(points.reversed()) : points
+        guard var previous = path.first else { return nil }
+        var remaining = meters
+        for p in path.dropFirst() {
+            let length = previous.distance(to: p)
+            if length >= remaining, length > 0 {
+                let f = remaining / length
+                return NavCoordinate(latitude: previous.latitude + (p.latitude - previous.latitude) * f,
+                                     longitude: previous.longitude + NavCoordinate.longitudeDelta(p.longitude - previous.longitude) * f)
+            }
+            remaining -= length; previous = p
+        }
+        return path.last
     }
     static func turn(_ type: String, _ modifier: String?) -> UInt8 {
         if type == "arrive" { return 9 }

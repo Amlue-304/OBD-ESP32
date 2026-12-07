@@ -312,3 +312,52 @@ health.observe([sample(35,139,0)], newerThan: nil, at: now)
 health.observe([sample(35,139,0),sample(35,139,1,accuracy:70),sample(35,139,-10)], newerThan: now, at: now.addingTimeInterval(1))
 check(health.callbacks == 2 && health.accepted == 1 && health.inaccurate == 1 && health.expired == 1 && health.outOfOrder == 1, "GPS diagnostic distinguishes callbacks, age, quality and duplicates without accepting them")
 check(health.inputAccuracy == 70 && health.inputAgeMs == 0, "raw input quality is distinguishable from the retained accepted fix")
+
+// Geometry-derived turns for providers without maneuver types (Apple Maps).
+let jn = NavCoordinate(latitude: 35.001, longitude: 139.0)
+let south = NavCoordinate(latitude: 35.0008, longitude: 139.0)
+func east(_ dLat: Double, _ dLon: Double) -> NavCoordinate { NavCoordinate(latitude: 35.001 + dLat, longitude: 139.0 + dLon) }
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(0.0002, 0)) == 0, "straight on stays straight")
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(0, 0.0003)) == 2, "geometry right turn")
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(0, -0.0003)) == 1, "geometry left turn")
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(0.0002, 0.0001)) == 4, "geometry slight right")
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(-0.0002, 0.00008)) == 6, "geometry sharp right")
+check(NavRouteService.geometricTurn(incoming: south, junction: jn, outgoing: east(-0.0002, 0.00001)) == 7, "geometry U-turn")
+let walk = NavRouteService.point(along: [south, jn], meters: 11.1)!
+check(abs(walk.latitude - 35.0009) < 0.000005, "point along a polyline")
+check(NavRouteService.point(along: [south, jn], meters: 11.1, fromEnd: true)!.latitude < 35.001, "point along from the end")
+
+let appleSteps: [([NavCoordinate], String, Double)] = [
+    ([NavCoordinate(latitude: 35.0, longitude: 139.0)], "", 0),
+    ([NavCoordinate(latitude: 35.0, longitude: 139.0), NavCoordinate(latitude: 35.001, longitude: 139.0)], "Head north", 111),
+    ([NavCoordinate(latitude: 35.001, longitude: 139.0), NavCoordinate(latitude: 35.001, longitude: 139.001)], "Turn right onto B", 91),
+    ([NavCoordinate(latitude: 35.001, longitude: 139.001), NavCoordinate(latitude: 35.002, longitude: 139.001)], "Turn left onto C", 111),
+]
+let appleRaw = NavRouteService.geometricSteps(appleSteps, meters: 313, seconds: 90)
+check(appleRaw.map(\.turn) == [0, 2, 1, 9], "zero-length depart dropped; geometry turns and an arrival")
+check(abs(appleRaw.map(\.seconds).reduce(0, +) - 90) < 0.01, "Apple travel time is shared out by distance")
+let appleRoute = try NavRouteService.build(appleRaw, meters: 313, seconds: 90, source: .apple)
+check(appleRoute.source == .apple && appleRoute.points.count == 4 && appleRoute.steps.last?.turn == 9, "Apple route builds like OSRM")
+check(route.source == .openStreetMap, "OSRM routes are tagged OpenStreetMap")
+var tAp = NavProgressTracker()
+check(tAp.update(sample(35, 139, 0), route: appleRoute, now: now).turn == 2, "Apple route guides the first right turn")
+
+// Fallback policy.
+let ok = appleRoute
+let viaPrimary = try await NavRouteService.withFallback({ ok }, { throw NavFailure.noRoute })
+check(viaPrimary.source == .apple, "primary success skips fallback")
+let viaFallback = try await NavRouteService.withFallback({ throw NavFailure.message("down") }, { ok })
+check(viaFallback.points.count == 4, "service error uses fallback")
+let afterNoRoad = try await NavRouteService.withFallback({ throw NavFailure.noSegment }, { ok })
+check(afterNoRoad.points.count == 4, "no-road answer still tries fallback")
+func failure(_ primary: NavFailure, _ second: NavFailure?) async -> NavFailure? {
+    do { _ = try await NavRouteService.withFallback({ throw primary }, second.map { s in { throw s } }); return nil }
+    catch { return error as? NavFailure }
+}
+if case .noSegment? = await failure(.noSegment, .message("x")) {} else { check(false, "OSM data answer kept over Apple service error") }
+if case .noMotorwayFreeRoute? = await failure(.message("down"), .noMotorwayFreeRoute) {} else { check(false, "Apple data answer beats OSM service error") }
+if case .message("down")? = await failure(.message("down"), .message("x")) {} else { check(false, "primary service error kept when both fail") }
+if case .message("down")? = await failure(.message("down"), nil) {} else { check(false, "no fallback rethrows") }
+do { _ = try await NavRouteService.withFallback({ throw CancellationError() }, { ok }); check(false, "cancel must not fall back") }
+catch { check(error is CancellationError, "cancellation is not retried on Apple") }
+print("Navigation: Apple fallback, geometry turns and fallback policy passed")

@@ -25,6 +25,7 @@
 		A10000000000000000000031 /* PhoneMapPrototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031; };
 		A10000000000000000000030 /* NavigationDestinationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030; };
 		A10000000000000000000029 /* NavigationCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000029; };
+		A10000000000000000000092 /* NavigationAppleRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000092; };
 		A10000000000000000000028 /* MapLinkPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000028; };
 		A10000000000000000000027 /* MapCompanion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000027; };
 		A10000000000000000000026 /* RetroHighRevMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000026; };
@@ -74,6 +75,7 @@
 		A20000000000000000000031 /* PhoneMapPrototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PhoneMapPrototype.swift"; sourceTree = "<group>"; };
 		A20000000000000000000030 /* NavigationDestinationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationDestinationView.swift; sourceTree = "<group>"; };
 		A20000000000000000000029 /* NavigationCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationCore.swift; sourceTree = "<group>"; };
+		A20000000000000000000092 /* NavigationAppleRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationAppleRouting.swift; sourceTree = "<group>"; };
 		A20000000000000000000028 /* MapLinkPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapLinkPolicy.swift; sourceTree = "<group>"; };
 		A20000000000000000000027 /* MapCompanion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapCompanion.swift; sourceTree = "<group>"; };
 		A20000000000000000000026 /* RetroHighRevMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetroHighRevMode.swift; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				A20000000000000000000028 /* MapLinkPolicy.swift */,
 				A20000000000000000000030 /* NavigationDestinationView.swift */,
 				A20000000000000000000029 /* NavigationCore.swift */,
+				A20000000000000000000092 /* NavigationAppleRouting.swift */,
 				A20000000000000000000011 /* Assets.xcassets */,
 				A20000000000000000000018 /* Models */,
 				A20000000000000000000012 /* DiagnosticRouter.swift */,
@@ -298,6 +301,7 @@
 				A10000000000000000000028 /* MapLinkPolicy.swift in Sources */,
 				A10000000000000000000030 /* NavigationDestinationView.swift in Sources */,
 				A10000000000000000000029 /* NavigationCore.swift in Sources */,
+				A10000000000000000000092 /* NavigationAppleRouting.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
