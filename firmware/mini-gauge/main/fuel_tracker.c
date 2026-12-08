@@ -17,6 +17,7 @@
 #define MAX_IAT_AGE_MS 120000
 /* Start-stop pauses at lights stay inside one run. */
 #define ENGINE_OFF_CLOSE_MS 180000
+#define RPM_SILENCE_CLOSE_MS 1800000
 /* The sender and the ECU's own damping settle after start. */
 #define LEVEL_SETTLE_MS 120000
 #define LEVEL_SPACING_MS 10000
@@ -303,7 +304,11 @@ void fuel_tracker_observe_at(const telemetry *values, int64_t now_ms, int64_t wa
             add_level(level_byte(fuel->value), fuel->timestamp_ms);
         }
     }
-    if (live.open && now_ms - live.last_engine_ms > ENGINE_OFF_CLOSE_MS) close_run();
+    /* Close only when RPM readings say the engine stopped. Pages that poll
+     * speed alone (the 0-100 timer) leave RPM silent without ending the run;
+     * a lost link closes it, and so does half an hour without any RPM. */
+    if (live.open && now_ms - live.last_engine_ms > ENGINE_OFF_CLOSE_MS &&
+        (live.rpm_ms > live.last_engine_ms || now_ms - live.rpm_ms > RPM_SILENCE_CLOSE_MS)) close_run();
     if (live.open && now_ms - live.last_checkpoint_ms >= CHECKPOINT_MS) {
         live.last_checkpoint_ms = now_ms;
         fill_totals(&live.run);

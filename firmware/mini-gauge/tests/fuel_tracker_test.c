@@ -107,12 +107,32 @@ int main(void)
     r = last();
     assert(r.run_s >= 398 && r.run_s <= 400);
 
+    /* The 0-100 timer polls speed alone: silent RPM keeps the run open and
+     * distance still counts, until half an hour passes without RPM. */
+    before = fuel_tracker_count();
+    drive(200, 30, 1500, 70, 0);
+    for (int i = 0; i < 600; i++) {
+        clock_ms += 1000; sample(METRIC_SPEED, 36);
+        fuel_tracker_observe_at(&t, clock_ms, 0);
+    }
+    assert(fuel_tracker_run_open() && fuel_tracker_count() == before);
+    drive(100, 30, 1500, 70, 0);
+    fuel_tracker_link_lost(clock_ms);
+    r = last();
+    assert(fuel_tracker_count() == before + 1 && r.distance_m > 8000);
+    drive(200, 30, 1500, 70, 0);
+    for (int i = 0; i < 1900 && fuel_tracker_run_open(); i++) {
+        clock_ms += 1000; sample(METRIC_SPEED, 0);
+        fuel_tracker_observe_at(&t, clock_ms, 0);
+    }
+    assert(!fuel_tracker_run_open() && fuel_tracker_count() == before + 2);
+
     /* The ring keeps the newest runs; seq keeps counting. */
     for (int i = 0; i < 40; i++) { drive(70, 20, 1000, 70, 0); fuel_tracker_link_lost(clock_ms); }
     assert(fuel_tracker_count() == FUEL_LOG_CAPACITY);
     fuel_run_record oldest;
-    assert(fuel_tracker_record(0, &oldest) && oldest.seq == 46 - FUEL_LOG_CAPACITY + 1);
-    assert(last().seq == 46);
+    assert(fuel_tracker_record(0, &oldest) && oldest.seq == 48 - FUEL_LOG_CAPACITY + 1);
+    assert(last().seq == 48);
 
     /* Phone link: select by seq, read back one record, then caught up. */
     uint8_t packet[FUEL_LOG_PACKET_BYTES];
@@ -120,18 +140,18 @@ int main(void)
     assert(fuel_tracker_select(from_one, sizeof from_one));
     fuel_tracker_packet(packet);
     assert(packet[0] == 82 && packet[1] == 11 && packet[2] == 1 && packet[3] == 1);
-    assert(get32(packet + 4) == 47 && packet[8] == FUEL_LOG_CAPACITY && packet[9] == 0);
+    assert(get32(packet + 4) == 49 && packet[8] == FUEL_LOG_CAPACITY && packet[9] == 0);
     assert(get32(packet + 10) == oldest.seq && get32(packet + 18) == oldest.distance_m);
     assert(get32(packet + 22) == oldest.model_ml && get32(packet + 26) == oldest.run_s);
     assert(packet[34] == oldest.level_start && packet[39] == oldest.flags);
-    const uint8_t from_46[] = {82, 11, 1, 46, 0, 0, 0};
-    assert(fuel_tracker_select(from_46, sizeof from_46));
+    const uint8_t from_48[] = {82, 11, 1, 48, 0, 0, 0};
+    assert(fuel_tracker_select(from_48, sizeof from_48));
     fuel_tracker_packet(packet);
-    assert(packet[3] == 1 && get32(packet + 10) == 46);
-    const uint8_t from_47[] = {82, 11, 1, 47, 0, 0, 0};
-    assert(fuel_tracker_select(from_47, sizeof from_47));
+    assert(packet[3] == 1 && get32(packet + 10) == 48);
+    const uint8_t from_49[] = {82, 11, 1, 49, 0, 0, 0};
+    assert(fuel_tracker_select(from_49, sizeof from_49));
     fuel_tracker_packet(packet);
-    assert(packet[3] == 0 && get32(packet + 4) == 47 && get32(packet + 10) == 0);
+    assert(packet[3] == 0 && get32(packet + 4) == 49 && get32(packet + 10) == 0);
     const uint8_t bad[] = {82, 11, 2, 1, 0, 0, 0};
     assert(!fuel_tracker_select(bad, sizeof bad) && !fuel_tracker_select(from_one, 6));
 
