@@ -75,10 +75,11 @@ bool tilt_sensor_read(float *x, float *y, float *z)
     float ay = (int16_t)(raw[2] | raw[3] << 8) / LSB_PER_G;
     float az = (int16_t)(raw[4] | raw[5] << 8) / LSB_PER_G;
     /* The accelerometer reads the reaction to gravity; turn it into gravity
-     * and rotate the chip axes onto the screen (the mapping Waveshare's own
-     * tilt demo uses on this board family: screen x = chip y, y = -chip x). */
-    *x = -ay;
+     * in screen axes. Checked on the 1.75C: the chip's y axis runs opposite
+     * to screen x (Waveshare's tilt demo had left and right swapped here),
+     * so x and z both flip to keep a right-handed frame. */
+    *x = ay;
     *y = ax;
-    *z = -az;
+    *z = az;
     return true;
 }
