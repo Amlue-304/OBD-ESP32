@@ -213,12 +213,41 @@ static void render_readings(int64_t now_ms, cx_status state)
     if(state==CX_STREAMING)lv_obj_add_flag(status_label,LV_OBJ_FLAG_HIDDEN);
     else {ui_label_text(status_label, message);lv_obj_remove_flag(status_label,LV_OBJ_FLAG_HIDDEN);}
 }
+/* Home menu dial: connection state, or live speed and RPM from background polling. */
+static void update_home_dial(int64_t now_ms)
+{
+    static int64_t last_ms;
+    if(now_ms-last_ms<500)return;
+    last_ms=now_ms;
+    cx_status state=cx_ble_status();
+    telemetry sample;
+    double speed=0,rpm=0;
+    bool streaming=cx_ble_is_enabled() && state==CX_STREAMING && obd_transport_snapshot(&sample);
+    bool has_speed=streaming && telemetry_get(&sample,METRIC_SPEED,now_ms,5000,&speed);
+    bool has_rpm=streaming && telemetry_get(&sample,METRIC_RPM,now_ms,5000,&rpm);
+    char text[40];
+    if(has_speed||has_rpm){
+        /* Speed in words; engine speed shows on the ring. */
+        if(has_speed)snprintf(text,sizeof(text),"%.0f km/h",speed);
+        else snprintf(text,sizeof(text),"%.0f rpm",rpm);
+        home_ui_vehicle(text,true,has_rpm?rpm/pages[0].arc_max:0);
+        return;
+    }
+    const char *status=!cx_ble_is_enabled()?"已关闭":streaming?"等待车辆数据":
+        state==CX_FAILED||state==CX_RETRY_WAIT?"请重试":
+        state==CX_CONNECTING||state==CX_PAIRING||state==CX_DISCOVERING||state==CX_READY?"正在连接":
+        state==CX_SCANNING||state==CX_CANDIDATE?"正在搜索":"未连接";
+    home_ui_vehicle(status,false,0);
+}
 static void update_ui(lv_timer_t *timer)
 {
     (void)timer;
     sync_obd();
     int64_t now_ms = esp_timer_get_time() / 1000;
-    if(lv_screen_active()==home_screen && !device_screen_is_off())pixel_home_tick(now_ms);
+    if(lv_screen_active()==home_screen && !device_screen_is_off()){
+        pixel_home_tick(now_ms);
+        if(!home_ui_pixel_visible())update_home_dial(now_ms);
+    }
     if (lv_screen_active() != gauge_screen || device_screen_is_off()) return;
 #ifdef OBD_DESK_BENCH
     if (bench_running) return;

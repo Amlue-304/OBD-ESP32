@@ -177,7 +177,16 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;
  for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);if(lv_obj_check_type(o,&lv_button_class)){home_buttons++;assert(lv_obj_get_height(o)>=100);}}
- assert(home_buttons==2);save_ui("/tmp/mini-home-native.ppm");check_buttons(menu);assert(clicks==2);
+ assert(home_buttons==2);
+ {lv_area_t icon,key;lv_obj_get_coords(shutdown_icon,&icon);
+  for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);
+   if(!lv_obj_check_type(o,&lv_button_class))continue;lv_obj_get_coords(o,&key);
+   assert(icon.x2<key.x1||icon.x1>key.x2||icon.y2<key.y1||icon.y1>key.y2);} /* Countdown never covers a key. */
+  int cx=(icon.x1+icon.x2)/2-233,cy=(icon.y1+icon.y2)/2-233;assert(cx*cx+cy*cy<200*200);}
+ home_ui_vehicle("已关闭",false,0.9);save_ui("/tmp/mini-home-native.ppm");
+ home_ui_vehicle("42 km/h",true,0.38);save_ui("/tmp/mini-home-live.ppm");
+ home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);{unsigned b=rendered_stripes;home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);assert(rendered_stripes==b);}
+ home_ui_vehicle("未连接",false,0);check_buttons(menu);assert(clicks==2);
  drag(input,310,200,-160,0);assert(home_ui_pixel_visible()&&clicks==2);
  assert(lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  drag(input,310,200,-160,0);assert(!home_ui_pixel_visible()&&clicks==2);

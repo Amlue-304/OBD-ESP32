@@ -40,3 +40,6 @@ void dashboard_peak_marker(dashboard_view *view, double max, double value, bool 
 int dashboard_swipe_step(lv_event_t *event);
 lv_obj_t *home_ui_create(lv_event_cb_t dashboard, lv_event_cb_t settings);
 bool home_ui_pixel_visible(void);
+/* Gauge dial on the Home menu: short status line, and a ring that follows
+ * engine speed (0..1 of full scale) while live data is arriving. */
+void home_ui_vehicle(const char *status, bool live, double rpm_fraction);

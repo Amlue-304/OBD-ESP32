@@ -4,6 +4,7 @@
 #include "device_services.h"
 
 #include <math.h>
+#include <string.h>
 
 enum { ARC_FRAME_MS = 20, SWEEP_RISE_MS = 620, SWEEP_HOLD_MS = 120,
        SLIDE_MS = 260, SLIDE_DISTANCE = 44, DOT_SIZE = 6, DOT_ACTIVE = 20, CONTROLS_HIDE_MS = 5000 };
@@ -365,6 +366,27 @@ static void home_swipe(lv_event_t *event)
 }
 bool home_ui_pixel_visible(void)
 {return home_pixel && !lv_obj_has_flag(home_pixel,LV_OBJ_FLAG_HIDDEN);}
+static lv_obj_t *home_ring, *home_status;
+/* Round watch-style keys: a large gauge dial with a live RPM ring, and a
+ * smaller settings dial below. Both stay at least 100 px for gloved taps. */
+static lv_obj_t *dial(lv_obj_t *parent,int size,int y,uint32_t color,uint32_t border,lv_event_cb_t cb)
+{
+    lv_obj_t *o=key(parent,size,size,0,y,color,cb,true);
+    lv_obj_set_style_radius(o,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_border_width(o,2,0);lv_obj_set_style_border_color(o,lv_color_hex(border),0);
+    lv_obj_set_style_bg_color(o,lv_color_lighten(lv_color_hex(color),36),LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(o,lv_color_hex(GAUGE_ACCENT),LV_STATE_PRESSED);
+    return o;
+}
+void home_ui_vehicle(const char *status,bool live,double rpm_fraction)
+{
+    if(!home_status)return;
+    if(strcmp(lv_label_get_text(home_status),status))lv_label_set_text(home_status,status);
+    lv_color_t color=lv_color_hex(live?0xf4f2ed:0x8f9ba5);
+    if(!lv_color_eq(lv_obj_get_style_text_color(home_status,0),color))lv_obj_set_style_text_color(home_status,color,0);
+    int32_t ring=live?(int32_t)lroundf((float)LV_CLAMP(0.0,rpm_fraction,1.0)*DASHBOARD_ARC_RANGE):0;
+    if(lv_arc_get_value(home_ring)!=ring)lv_arc_set_value(home_ring,ring);
+}
 lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
 {
     lv_obj_t *screen=lv_obj_create(NULL);base(screen);
@@ -380,13 +402,26 @@ lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
     lv_obj_remove_flag(home_menu,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(home_menu,lv_color_hex(0x080b0e),0);
     lv_obj_set_style_bg_opa(home_menu,LV_OPA_COVER,0);
-    lv_obj_t *o=key(home_menu,306,104,0,-56,0x29201c,dashboard,true);
-    text(o,LV_SYMBOL_CHARGE,&lv_font_montserrat_26,0xef947a,-113,0);
-    text(o,"OBD 实时仪表",&lv_font_montserrat_20,0xf4f2ed,5,-12);
-    text(o,"车辆数据",&lv_font_montserrat_12,0xc7a99b,5,16);
-    text(o,LV_SYMBOL_RIGHT,&lv_font_montserrat_16,0xef947a,128,0);
-    o=key(home_menu,306,100,0,64,0x171f26,settings,true);
-    text(o,LV_SYMBOL_SETTINGS,&lv_font_montserrat_24,0xa8b3bd,0,-21);
-    text(o,"设置",&lv_font_montserrat_18,0xe3edf1,0,21);
+    /* Faint outer ring echoes the gauge face. */
+    lv_obj_t *face=lv_arc_create(home_menu);lv_obj_set_size(face,440,440);lv_obj_center(face);
+    lv_arc_set_bg_angles(face,0,360);lv_obj_remove_style(face,NULL,LV_PART_KNOB);
+    lv_obj_remove_style(face,NULL,LV_PART_INDICATOR);lv_obj_remove_flag(face,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_width(face,2,LV_PART_MAIN);lv_obj_set_style_arc_color(face,lv_color_hex(0x161c22),LV_PART_MAIN);
+    lv_obj_t *o=dial(home_menu,204,-14,0x15110f,0x3a2620,dashboard);
+    home_ring=lv_arc_create(o);lv_obj_set_size(home_ring,176,176);lv_obj_center(home_ring);
+    lv_arc_set_rotation(home_ring,GAUGE_START);lv_arc_set_bg_angles(home_ring,0,GAUGE_SWEEP);
+    lv_arc_set_range(home_ring,0,DASHBOARD_ARC_RANGE);lv_arc_set_value(home_ring,0);
+    lv_obj_remove_style(home_ring,NULL,LV_PART_KNOB);lv_obj_remove_flag(home_ring,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(home_ring,LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_style_arc_width(home_ring,5,LV_PART_MAIN);lv_obj_set_style_arc_color(home_ring,lv_color_hex(0x2a201c),LV_PART_MAIN);
+    lv_obj_set_style_arc_width(home_ring,5,LV_PART_INDICATOR);lv_obj_set_style_arc_color(home_ring,lv_color_hex(GAUGE_ACCENT),LV_PART_INDICATOR);
+    text(o,LV_SYMBOL_CHARGE,&lv_font_montserrat_26,0xef947a,0,-44);
+    text(o,"OBD 仪表",&lv_font_montserrat_24,0xf4f2ed,0,-4);
+    home_status=text(o,"未连接",&lv_font_montserrat_16,0x8f9ba5,0,30);
+    lv_obj_set_width(home_status,140);lv_label_set_long_mode(home_status,LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(home_status,LV_TEXT_ALIGN_CENTER,0);
+    o=dial(home_menu,100,150,0x141a20,0x2c343c,settings);
+    text(o,LV_SYMBOL_SETTINGS,&lv_font_montserrat_24,0xa8b3bd,0,-12);
+    text(o,"设置",&lv_font_montserrat_16,0xd6dce1,0,20);
     return screen;
 }
