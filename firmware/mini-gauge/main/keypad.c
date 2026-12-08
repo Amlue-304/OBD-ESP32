@@ -169,7 +169,7 @@ static lv_obj_t *kp_btn(lv_obj_t *root, int dx, int dy, int w, int h,
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)arg);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, ui_font(&lv_font_montserrat_16), 0);
+    lv_obj_set_style_text_font(l, ui_font(&lv_font_montserrat_20), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(0xD2D8E4), 0);
     lv_obj_center(l);
     return b;
@@ -202,7 +202,7 @@ void keypad_open(const char *title, const char *initial,
 
     lv_obj_t *t = lv_label_create(s_scr);
     lv_label_set_text(t, title ? title : "");
-    lv_obj_set_style_text_font(t, ui_font(&lv_font_montserrat_16), 0);
+    lv_obj_set_style_text_font(t, ui_font(&lv_font_montserrat_18), 0);
     lv_obj_set_style_text_color(t, lv_color_hex(0x6E7686), 0);
     /* 🚨 At -222 the circle is only 142 px wide and the title was clipped.
      * -206 gives 218 px, which fits. */

@@ -85,7 +85,7 @@ static void title_at(const char *text, int y)
 static lv_obj_t *card(lv_obj_t *parent, int width, int height, uint32_t color, lv_event_cb_t cb, void *data)
 {
     lv_obj_t *b = lv_button_create(parent); lv_obj_set_size(b, width, height);
-    lv_obj_set_style_radius(b, height <= 50 ? LV_RADIUS_CIRCLE : 20, 0);
+    lv_obj_set_style_radius(b, height <= 64 ? LV_RADIUS_CIRCLE : 20, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(UI_CARD_PRESSED), LV_STATE_PRESSED);
     lv_obj_set_style_shadow_width(b, 0, 0);
@@ -106,33 +106,33 @@ static lv_obj_t *button_at(const char *text, int x, int y, int width, int height
 {
     lv_obj_t *b = card(screen, width, height, UI_CARD, cb, data);
     lv_obj_align(b, LV_ALIGN_CENTER, x, y); lv_obj_set_style_pad_hor(b, 0, 0);
-    return label_in(b, text, &lv_font_montserrat_16, 0xe6ebee, LV_ALIGN_CENTER, 0);
+    return label_in(b, text, &lv_font_montserrat_20, 0xf4f2ed, LV_ALIGN_CENTER, 0);
 }
 /* Back key: same pill, with a left arrow after the label (label stays first). */
 static void back_at(int y, lv_event_cb_t cb)
 {
-    lv_obj_t *label = button_at("返回", 10, y, 150, 42, cb, NULL);
+    lv_obj_t *label = button_at("返回", 0, y, 172, 56, cb, NULL);
     lv_obj_t *b = lv_obj_get_parent(label);
-    lv_obj_align(b, LV_ALIGN_CENTER, 0, y);
-    lv_obj_align(label, LV_ALIGN_CENTER, 10, 0);
-    label_in(b, LV_SYMBOL_LEFT, &lv_font_montserrat_16, UI_ACCENT, LV_ALIGN_CENTER, -24);
+    lv_obj_align(label, LV_ALIGN_CENTER, 12, 0);
+    label_in(b, LV_SYMBOL_LEFT, &lv_font_montserrat_20, UI_ACCENT, LV_ALIGN_CENTER, -30);
 }
 /* Setting with its current value: name on the left, value in accent on the right. */
 static void option_at(const char *name, const char *value, int y, lv_event_cb_t cb, void *data)
 {
-    lv_obj_t *b = card(screen, 300, 48, UI_CARD, cb, data);
+    lv_obj_t *b = card(screen, 324, 60, UI_CARD, cb, data);
     lv_obj_align(b, LV_ALIGN_CENTER, 0, y);
-    label_in(b, name, &lv_font_montserrat_16, 0xe6ebee, LV_ALIGN_LEFT_MID, 0);
-    label_in(b, value, &lv_font_montserrat_16, UI_ACCENT, LV_ALIGN_RIGHT_MID, 0);
+    lv_obj_set_style_pad_hor(b, 24, 0);
+    label_in(b, name, &lv_font_montserrat_20, 0xf4f2ed, LV_ALIGN_LEFT_MID, 0);
+    label_in(b, value, &lv_font_montserrat_20, UI_ACCENT, LV_ALIGN_RIGHT_MID, 0);
 }
 static void style_slider(lv_obj_t *slider)
 {
-    lv_obj_set_size(slider, 250, 10);
+    lv_obj_set_size(slider, 300, 14);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0x1c242b), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(slider, lv_color_hex(UI_ACCENT), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(slider, lv_color_hex(0xf4f2ed), LV_PART_KNOB);
-    lv_obj_set_style_pad_all(slider, 9, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 12, LV_PART_KNOB);
     lv_obj_set_style_border_width(slider, 3, LV_PART_KNOB);
     lv_obj_set_style_border_color(slider, lv_color_hex(UI_ACCENT), LV_PART_KNOB);
     lv_obj_set_style_shadow_width(slider, 0, LV_PART_KNOB);
@@ -145,15 +145,15 @@ static void menu_button(const char *title, const char *icon, uint32_t icon_color
     lv_obj_t *button = card(menu_panel, 284, 60, danger ? 0x24161a : UI_CARD, cb, NULL);
     lv_obj_align(button, LV_ALIGN_TOP_MID, 0, 6 + row * 70);
     lv_obj_set_style_pad_hor(button, 16, 0);
-    label_in(button, title, &lv_font_montserrat_18, danger ? 0xff9b86 : 0xf4f2ed, LV_ALIGN_LEFT_MID, 46);
+    label_in(button, title, &lv_font_montserrat_20, danger ? 0xff9b86 : 0xf4f2ed, LV_ALIGN_LEFT_MID, 46);
     lv_obj_t *badge = lv_obj_create(button); lv_obj_remove_style_all(badge);
     lv_obj_set_size(badge, 34, 34); lv_obj_set_style_radius(badge, 11, 0);
     lv_obj_set_style_bg_color(badge, lv_color_hex(icon_color), 0); lv_obj_set_style_bg_opa(badge, LV_OPA_20, 0);
     lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align(badge, LV_ALIGN_LEFT_MID, 0, 0);
     label_in(badge, icon, &lv_font_montserrat_18, icon_color, LV_ALIGN_CENTER, 0);
-    if (value) label_in(button, value, &lv_font_montserrat_14, UI_MUTED, LV_ALIGN_RIGHT_MID, 0);
-    else label_in(button, LV_SYMBOL_RIGHT, &lv_font_montserrat_14, 0x56616b, LV_ALIGN_RIGHT_MID, 0);
+    if (value) label_in(button, value, &lv_font_montserrat_16, UI_MUTED, LV_ALIGN_RIGHT_MID, 0);
+    else label_in(button, LV_SYMBOL_RIGHT, &lv_font_montserrat_16, 0x56616b, LV_ALIGN_RIGHT_MID, 0);
 }
 static void menu_cb(lv_event_t *e) { (void)e; show_page(SETTINGS_MENU); }
 static void home_cb(lv_event_t *e) { (void)e; lv_screen_load(home_screen); }
@@ -376,49 +376,51 @@ static void show_page(settings_page p)
         menu_button("电源设置", LV_SYMBOL_CHARGE, 0xef947a, NULL, 5, car_usb_cb, false);
         menu_button("关机", LV_SYMBOL_POWER, 0xff7b66, NULL, 6, power_off_cb, true);
     } else if (p == SETTINGS_WIFI) {
-        title_at("无线网络", -165);
-        status_text = text_at("就绪", -130, &lv_font_montserrat_12, 0xa3afb8);
+        title_at("无线网络", -180);
+        status_text = text_at("就绪", -137, &lv_font_montserrat_16, 0xa3afb8);
         for (int slot = 0; slot < 3; slot++) {
-            lv_obj_t *b = card(screen, 300, 50, UI_CARD, pick_network, (void *)(intptr_t)slot);
-            lv_obj_align(b, LV_ALIGN_CENTER, 0, -75 + slot * 56);
+            lv_obj_t *b = card(screen, 330, 54, UI_CARD, pick_network, (void *)(intptr_t)slot);
+            lv_obj_align(b, LV_ALIGN_CENTER, 0, -92 + slot * 60);
             lv_obj_t *name = lv_label_create(b); lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
             lv_obj_set_width(name, 228); lv_obj_set_style_text_color(name, lv_color_hex(0xf4f2ed), 0);
             lv_obj_set_style_text_font(name, &ssid_font, 0); lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
-            label_in(b, LV_SYMBOL_WIFI, &lv_font_montserrat_16, 0x75d8ac, LV_ALIGN_RIGHT_MID, 0);
+            label_in(b, LV_SYMBOL_WIFI, &lv_font_montserrat_20, 0x75d8ac, LV_ALIGN_RIGHT_MID, 0);
             wifi_rows[slot] = b; wifi_names[slot] = name;
             lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
         }
-        button_at("扫描", -95, 91, 88, 36, wifi_scan_cb, NULL);
-        button_at("下一页", 0, 91, 88, 36, wifi_next_cb, NULL);
-        button_at("已存网络", 95, 91, 88, 36, wifi_saved_cb, NULL);
-        button_at("断开", -70, 136, 128, 36, wifi_disconnect_cb, NULL);
-        button_at(LV_SYMBOL_LEFT " 返回", 70, 136, 128, 36, menu_cb, NULL);
+        button_at("扫描", -108, 100, 102, 54, wifi_scan_cb, NULL);
+        button_at("下一页", 0, 100, 102, 54, wifi_next_cb, NULL);
+        button_at("已存", 108, 100, 102, 54, wifi_saved_cb, NULL);
+        button_at("断开", -70, 160, 132, 52, wifi_disconnect_cb, NULL);
+        button_at(LV_SYMBOL_LEFT " 返回", 70, 160, 132, 52, menu_cb, NULL);
         previous_wifi = (wifi_status)-1;
     } else if (p == SETTINGS_BLE) {
-        title_at("蓝牙", -165);
-        text_at("OBDLink CX", -126, &lv_font_montserrat_18, 0xa3afb8);
-        status_text = text_at("正在启动", -96, &lv_font_montserrat_16, 0xffffff);
-        ble_btn_label = button_at("连接", 0, -52, 220, 44, ble_toggle_cb, NULL);
-        text_at("手机 App", 2, &lv_font_montserrat_18, 0xa3afb8);
-        phone_text = text_at("未连接", 32, &lv_font_montserrat_16, 0xffffff);
-        phone_btn_label = button_at("连接", 0, 76, 220, 44, phone_toggle_cb, NULL);
-        back_at(140, menu_cb);
+        title_at("蓝牙", -180);
+        text_at("OBDLink CX", -132, &lv_font_montserrat_18, UI_MUTED);
+        status_text = text_at("正在启动", -102, &lv_font_montserrat_20, 0xffffff);
+        lv_obj_set_width(status_text, 320); lv_label_set_long_mode(status_text, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(status_text, LV_TEXT_ALIGN_CENTER, 0);
+        ble_btn_label = button_at("连接", 0, -50, 240, 58, ble_toggle_cb, NULL);
+        text_at("手机 App", 12, &lv_font_montserrat_18, UI_MUTED);
+        phone_text = text_at("未连接", 42, &lv_font_montserrat_20, 0xffffff);
+        phone_btn_label = button_at("连接", 0, 94, 240, 58, phone_toggle_cb, NULL);
+        back_at(170, menu_cb);
     } else if (p == SETTINGS_AUDIO) {
         audio_save_failed = false;
-        title_at("音量", -153);
-        status_text = text_at("", -104, &lv_font_montserrat_26, 0xffffff);
+        title_at("音量", -180);
+        status_text = text_at("", -122, &lv_font_montserrat_48, 0xffffff);
         volume_slider = lv_slider_create(screen); style_slider(volume_slider);
         lv_slider_set_range(volume_slider, 0, 100);
         lv_slider_set_value(volume_slider, device_volume(), LV_ANIM_OFF);
-        lv_obj_align(volume_slider, LV_ALIGN_CENTER, 0, -55);
+        lv_obj_align(volume_slider, LV_ALIGN_CENTER, 0, -66);
         lv_obj_add_event_cb(volume_slider, volume_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(volume_slider, audio_save_cb, LV_EVENT_RELEASED, NULL);
-        button_at("- 10%", -68, -2, 120, 42, volume_step_cb, (void *)(intptr_t)-10);
-        button_at("+ 10%", 68, -2, 120, 42, volume_step_cb, (void *)(intptr_t)10);
-        mute_btn_label = button_at("静音", -68, 51, 120, 42, mute_cb, NULL);
-        button_at("试听", 68, 51, 120, 42, audio_test_cb, NULL);
-        audio_result = text_at("", 99, &lv_font_montserrat_16, 0xa3afb8);
-        back_at(147, menu_cb);
+        button_at("- 10%", -76, -6, 142, 58, volume_step_cb, (void *)(intptr_t)-10);
+        button_at("+ 10%", 76, -6, 142, 58, volume_step_cb, (void *)(intptr_t)10);
+        mute_btn_label = button_at("静音", -76, 60, 142, 58, mute_cb, NULL);
+        button_at("试听", 76, 60, 142, 58, audio_test_cb, NULL);
+        audio_result = text_at("", 115, &lv_font_montserrat_16, 0xa3afb8);
+        back_at(170, menu_cb);
         audio_refresh();
     } else if (p == SETTINGS_CAR_USB) {
         car_usb_config config = device_car_usb_power_get_config();
@@ -427,41 +429,41 @@ static void show_page(settings_page p)
         uint8_t minutes = device_idle_return_minutes();
         if (minutes) snprintf(idle, sizeof(idle), "%u 分钟", (unsigned)minutes);
         else snprintf(idle, sizeof(idle), "无上限");
-        title_at("电源设置", -160);
-        status_text = text_at("", -115, &lv_font_montserrat_16, 0xa3afb8);
+        title_at("电源设置", -182);
+        status_text = text_at("", -142, &lv_font_montserrat_18, 0xa3afb8);
         car_usb_refresh();
-        option_at("电池关机", config.enabled ? "开启" : "关闭", -69, car_usb_change_cb, NULL);
-        option_at("首页延时", delay, -12, car_usb_change_cb, (void *)1);
-        option_at("闲置返回", idle, 45, idle_shutdown_cb, NULL);
+        option_at("电池关机", config.enabled ? "开启" : "关闭", -94, car_usb_change_cb, NULL);
+        option_at("首页延时", delay, -28, car_usb_change_cb, (void *)1);
+        option_at("闲置返回", idle, 38, idle_shutdown_cb, NULL);
         uint8_t limit = device_battery_charge_limit();
         const char *protection = device_battery_protection_pending() ? "请重试" :
             limit == 80 ? "80%" : limit == 90 ? "90%" : "关闭";
-        option_at("电池上限", protection, 102, battery_protection_cb, NULL);
-        back_at(151, menu_cb);
+        option_at("电池上限", protection, 104, battery_protection_cb, NULL);
+        back_at(172, menu_cb);
     } else if (p == SETTINGS_CARE) {
         screen_care_config cfg=screen_care_get_config();
-        title_at("屏幕保护",-166);
-        option_at("像素偏移",cfg.pixel_shift?"开启":"关闭",-85,care_change_cb,(void *)0);
+        title_at("屏幕保护",-176);
+        option_at("像素偏移",cfg.pixel_shift?"开启":"关闭",-96,care_change_cb,(void *)0);
         char timeout[32];
         if(cfg.timeout_minutes)snprintf(timeout,sizeof(timeout),"%u 分钟",cfg.timeout_minutes);
         else snprintf(timeout,sizeof(timeout),"关闭");
-        option_at("自动熄屏",timeout,-25,care_change_cb,(void *)1);
-        option_at("行驶时",cfg.driving_always_on?"保持常亮":"自动熄屏",35,care_change_cb,(void *)2);
-        status_text=text_at("画面静止后熄屏，触摸唤醒",99,&lv_font_montserrat_12,0xa3afb8);
-        back_at(151, brightness_cb);
+        option_at("自动熄屏",timeout,-28,care_change_cb,(void *)1);
+        option_at("行驶时",cfg.driving_always_on?"保持常亮":"自动熄屏",40,care_change_cb,(void *)2);
+        status_text=text_at("画面静止后熄屏，触摸唤醒",106,&lv_font_montserrat_16,0xa3afb8);
+        back_at(170, brightness_cb);
     } else {
-        title_at("亮度", -125);
-        status_text = text_at("", -65, &lv_font_montserrat_24, 0xffffff);
+        title_at("亮度", -176);
+        status_text = text_at("", -118, &lv_font_montserrat_48, 0xffffff);
         brightness_slider = lv_slider_create(screen); style_slider(brightness_slider);
         lv_slider_set_range(brightness_slider, 10, 100); lv_slider_set_value(brightness_slider, brightness, LV_ANIM_OFF);
-        lv_obj_align(brightness_slider, LV_ALIGN_CENTER, 0, -5);
+        lv_obj_align(brightness_slider, LV_ALIGN_CENTER, 0, -62);
         lv_obj_add_event_cb(brightness_slider, slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(brightness_slider, slider_save_cb, LV_EVENT_RELEASED, NULL);
-        button_at("- 10%", -68, 50, 120, 42, brightness_step_cb, (void *)(intptr_t)-10);
-        button_at("+ 10%", 68, 50, 120, 42, brightness_step_cb, (void *)(intptr_t)10);
+        button_at("- 10%", -76, -2, 142, 58, brightness_step_cb, (void *)(intptr_t)-10);
+        button_at("+ 10%", 76, -2, 142, 58, brightness_step_cb, (void *)(intptr_t)10);
         char buf[32]; snprintf(buf, sizeof(buf), "%d%%", brightness); ui_label_text(status_text, buf);
-        button_at("屏幕保护", 0, 109, 210, 42, care_cb, NULL);
-        back_at(164, menu_cb);
+        option_at("屏幕保护", LV_SYMBOL_RIGHT, 82, care_cb, NULL);
+        back_at(170, menu_cb);
     }
 }
 static void settings_poll(lv_timer_t *t)

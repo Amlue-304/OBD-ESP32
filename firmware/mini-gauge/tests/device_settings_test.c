@@ -64,7 +64,18 @@ static lv_obj_t *find_button_in(lv_obj_t *parent,const char *text){
  }return NULL;
 }
 static lv_obj_t *find_button(const char *text){return find_button_in(screen,text);}
-int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_t buf[466*16*2];lv_display_set_buffers(d,buf,NULL,sizeof buf,LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);settings_ui_init(lv_screen_active());settings_ui_open();show_page(SETTINGS_WIFI);draw();st=WIFI_IDLE;draw();lv_obj_update_layout(screen);for(int i=0;i<3;i++){assert(!lv_obj_has_flag(wifi_rows[i], LV_OBJ_FLAG_HIDDEN));assert(lv_obj_get_width(wifi_rows[i])==300);}char out[65]; format_ssid("Hello",out,sizeof(out));assert(!strcmp(out,"Hello")); char invalid[]={ (char)0xff, 'A', 0 };format_ssid(invalid,out,sizeof(out));assert(!strcmp(out,"?A"));save("/tmp/mini-device-wifi.ppm");lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);draw();assert(lv_screen_active()!=screen);save("/tmp/mini-device-keypad.ppm");lv_obj_t *keyscreen=lv_screen_active();lv_obj_send_event(lv_obj_get_child(keyscreen, 5), LV_EVENT_CLICKED, NULL);lv_obj_t *field=lv_obj_get_child(keyscreen,1);assert(!strcmp(lv_label_get_text(field),"a"));keypad_close();assert(lv_screen_active()==screen);st=WIFI_FAILED;lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);assert(lv_screen_active()!=screen);keypad_close();st=WIFI_SCANNING;lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);assert(lv_screen_active()==screen);show_page(SETTINGS_MENU);draw();assert(find_button("音量")&&find_button("关机"));
+/* Every key on a settings page sits inside the round panel, at least 52 px tall,
+ * with labels of 18 px or more. */
+static void check_page_keys(void){
+ lv_obj_update_layout(screen);
+ for(unsigned i=0;i<lv_obj_get_child_count(screen);i++){lv_obj_t*o=lv_obj_get_child(screen,i);
+  if(!lv_obj_check_type(o,&lv_button_class)||lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))continue;
+  lv_area_t a;lv_obj_get_coords(o,&a);assert(lv_area_get_height(&a)>=52);
+  for(int x=a.x1;x<=a.x2;x+=a.x2-a.x1)for(int y=a.y1;y<=a.y2;y+=a.y2-a.y1)assert((x-233)*(x-233)+(y-233)*(y-233)<233*233);
+  for(unsigned k=0;k<lv_obj_get_child_count(o);k++){lv_obj_t*l=lv_obj_get_child(o,k);
+   if(lv_obj_check_type(l,&lv_label_class))assert(lv_font_get_line_height(lv_obj_get_style_text_font(l,0))>=lv_font_get_line_height(&lv_font_montserrat_18));}}
+}
+int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_t buf[466*16*2];lv_display_set_buffers(d,buf,NULL,sizeof buf,LV_DISPLAY_RENDER_MODE_PARTIAL);lv_display_set_flush_cb(d,flush);settings_ui_init(lv_screen_active());settings_ui_open();show_page(SETTINGS_WIFI);draw();st=WIFI_IDLE;draw();lv_obj_update_layout(screen);for(int i=0;i<3;i++){assert(!lv_obj_has_flag(wifi_rows[i], LV_OBJ_FLAG_HIDDEN));assert(lv_obj_get_width(wifi_rows[i])==330);}char out[65]; format_ssid("Hello",out,sizeof(out));assert(!strcmp(out,"Hello")); char invalid[]={ (char)0xff, 'A', 0 };format_ssid(invalid,out,sizeof(out));assert(!strcmp(out,"?A"));save("/tmp/mini-device-wifi.ppm");check_page_keys();lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);draw();assert(lv_screen_active()!=screen);save("/tmp/mini-device-keypad.ppm");lv_obj_t *keyscreen=lv_screen_active();lv_obj_send_event(lv_obj_get_child(keyscreen, 5), LV_EVENT_CLICKED, NULL);lv_obj_t *field=lv_obj_get_child(keyscreen,1);assert(!strcmp(lv_label_get_text(field),"a"));keypad_close();assert(lv_screen_active()==screen);st=WIFI_FAILED;lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);assert(lv_screen_active()!=screen);keypad_close();st=WIFI_SCANNING;lv_obj_send_event(wifi_rows[0],LV_EVENT_CLICKED,NULL);assert(lv_screen_active()==screen);show_page(SETTINGS_MENU);draw();assert(find_button("音量")&&find_button("关机"));
  lv_obj_send_event(find_button("关机"),LV_EVENT_CLICKED,NULL);assert(test_off);
  lv_obj_send_event(find_button("音量"),LV_EVENT_CLICKED,NULL);draw();assert(current==SETTINGS_AUDIO);
  lv_obj_send_event(find_button("+ 10%"),LV_EVENT_CLICKED,NULL);assert(test_volume==45 && test_saves==1);
@@ -72,7 +83,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  lv_obj_send_event(find_button("静音"),LV_EVENT_CLICKED,NULL);assert(test_mute&&find_button("取消静音"));
  lv_obj_send_event(find_button("试听"),LV_EVENT_CLICKED,NULL);assert(test_tones==1);
  lv_slider_set_value(volume_slider,12,LV_ANIM_OFF);lv_obj_send_event(volume_slider,LV_EVENT_VALUE_CHANGED,NULL);assert(test_volume==12);
- draw();save("/tmp/mini-device-volume.ppm");
+ draw();save("/tmp/mini-device-volume.ppm");check_page_keys();
  show_page(SETTINGS_MENU);draw();
  assert(lv_obj_has_flag(menu_panel,LV_OBJ_FLAG_SCROLLABLE));
  assert(lv_obj_get_width(find_button("无线网络"))==284&&lv_obj_get_height(find_button("无线网络"))==60);
@@ -101,7 +112,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  assert(test_idle_minutes==5&&find_button("闲置返回：5 分钟"));
  lv_obj_send_event(find_button("电池上限：关闭"),LV_EVENT_CLICKED,NULL);
  assert(test_charge_limit==80&&find_button("电池上限：80%"));
- draw();save("/tmp/mini-device-usb-power.ppm");
+ draw();save("/tmp/mini-device-usb-power.ppm");check_page_keys();
  lv_obj_send_event(find_button("电池上限：80%"),LV_EVENT_CLICKED,NULL);
  assert(test_charge_limit==90&&find_button("电池上限：90%"));
  lv_obj_send_event(find_button("电池上限：90%"),LV_EVENT_CLICKED,NULL);
@@ -109,7 +120,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  lv_obj_send_event(find_button("电池关机：开启"),LV_EVENT_CLICKED,NULL);
  assert(!test_car_usb.enabled&&find_button("电池关机：关闭"));
  show_page(SETTINGS_MENU);
- show_page(SETTINGS_BLE);draw();assert(find_button("连接"));lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_pairs==1&&!strcmp(lv_label_get_text(phone_btn_label),"取消")&&!strcmp(lv_label_get_text(phone_text),"等待手机连接"));test_phone=MAP_CONNECTED;settings_poll(NULL);draw();assert(!strcmp(lv_label_get_text(phone_btn_label),"断开")&&!strcmp(lv_label_get_text(phone_text),"已连接"));save("/tmp/mini-device-bluetooth.ppm");lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_stops==1&&!strcmp(lv_label_get_text(phone_btn_label),"连接"));
+ show_page(SETTINGS_BLE);draw();assert(find_button("连接"));lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_pairs==1&&!strcmp(lv_label_get_text(phone_btn_label),"取消")&&!strcmp(lv_label_get_text(phone_text),"等待手机连接"));test_phone=MAP_CONNECTED;settings_poll(NULL);draw();assert(!strcmp(lv_label_get_text(phone_btn_label),"断开")&&!strcmp(lv_label_get_text(phone_text),"已连接"));save("/tmp/mini-device-bluetooth.ppm");check_page_keys();lv_obj_send_event(lv_obj_get_parent(phone_btn_label),LV_EVENT_CLICKED,NULL);settings_poll(NULL);assert(test_stops==1&&!strcmp(lv_label_get_text(phone_btn_label),"连接"));
  show_page(SETTINGS_BRIGHTNESS);assert(find_button("屏幕保护"));
  lv_obj_send_event(find_button("屏幕保护"),LV_EVENT_CLICKED,NULL);assert(current==SETTINGS_CARE);
  assert(find_button("自动熄屏：3 分钟")&&find_button("行驶时：保持常亮")&&find_button("像素偏移：开启"));
@@ -121,5 +132,5 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  lv_obj_send_event(find_button("行驶时：自动熄屏"),LV_EVENT_CLICKED,NULL);assert(find_button("行驶时：保持常亮"));
  lv_obj_send_event(find_button("像素偏移：开启"),LV_EVENT_CLICKED,NULL);assert(find_button("像素偏移：关闭"));
  lv_obj_send_event(find_button("像素偏移：关闭"),LV_EVENT_CLICKED,NULL);assert(find_button("像素偏移：开启"));
- draw();save("/tmp/mini-device-screen-care.ppm");
+ draw();save("/tmp/mini-device-screen-care.ppm");check_page_keys();show_page(SETTINGS_BRIGHTNESS);draw();save("/tmp/mini-device-brightness.ppm");check_page_keys();
  puts("Wi-Fi/keypad regression, volume, mute, power, brightness and phone-link UI checks passed");return 0;}
