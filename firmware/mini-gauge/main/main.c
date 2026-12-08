@@ -17,6 +17,7 @@
 #include "nvs_flash.h"
 #include "screen_care.h"
 #include "fuel_calibration.h"
+#include "fuel_tracker.h"
 #ifdef OBD_DESK_BENCH
 #include "obd.h"
 #endif
@@ -373,6 +374,7 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     if (nvs_flash_init() != ESP_OK) ESP_LOGW(TAG, "Settings storage unavailable");
     fuel_calibration_init();
+    fuel_tracker_init();
     settings_brightness_restore();
     lv_obj_t *boot_screen=lv_screen_active();
     view=dashboard_ui_create(lv_obj_create(NULL),go_home,retry_connection,next_page,swipe_page);

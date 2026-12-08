@@ -1,5 +1,6 @@
 #include "map_ble.h"
 #include "fuel_calibration.h"
+#include "fuel_tracker.h"
 #include "clock_sync.h"
 #include "ble_shared_bluedroid.h"
 #include "esp_gatts_api.h"
@@ -39,7 +40,7 @@ static esp_gatt_if_t server=ESP_GATT_IF_NONE;
 static uint16_t handles[5],phone_connection=UINT16_MAX;
 static esp_bd_addr_t phone_peer;
 static bool available,phone_valid,encrypted,config_pending,adv_pending,advertising,adv_stopping;
-static bool fuel_sample_read_pending;
+static bool fuel_sample_read_pending,fuel_log_read_pending;
 bool map_ble_phone_peer(const uint8_t *address)
 {return phone_valid&&address&&memcmp(phone_peer,address,sizeof(phone_peer))==0;}
 static void server_callback(esp_gatts_cb_event_t event,esp_gatt_if_t iface,esp_ble_gatts_cb_param_t *p)
@@ -88,7 +89,7 @@ static void server_callback(esp_gatts_cb_event_t event,esp_gatt_if_t iface,esp_b
         if(map_ble_phone_peer(p->disconnect.remote_bda)){
             bool resume=atomic_load(&state)==MAP_CONNECTED;
             ESP_LOGI(TAG,"Bluedroid phone disconnected reason=%d",p->disconnect.reason);
-            phone_valid=encrypted=false;phone_connection=UINT16_MAX;fuel_sample_read_pending=false;
+            phone_valid=encrypted=false;phone_connection=UINT16_MAX;fuel_sample_read_pending=fuel_log_read_pending=false;
             if(atomic_load(&state)!=MAP_FAILED)atomic_store(&state,MAP_OFF);
             if(resume)map_ble_pair();
         }break;
@@ -102,6 +103,10 @@ static void server_callback(esp_gatts_cb_event_t event,esp_gatt_if_t iface,esp_b
         else if(p->read.handle==handles[4]&&encrypted&&fuel_sample_read_pending){
             reply.attr_value.len=7;fuel_calibration_sample_packet(reply.attr_value.value,esp_timer_get_time()/1000);
             fuel_sample_read_pending=false;
+        }
+        else if(p->read.handle==handles[4]&&encrypted&&fuel_log_read_pending){
+            reply.attr_value.len=FUEL_LOG_PACKET_BYTES;fuel_tracker_packet(reply.attr_value.value);
+            fuel_log_read_pending=false;
         }
         else rc=ESP_GATT_INVALID_HANDLE;
         esp_ble_gatts_send_response(iface,p->read.conn_id,p->read.trans_id,rc,&reply);break;
@@ -117,8 +122,10 @@ static void server_callback(esp_gatts_cb_event_t event,esp_gatt_if_t iface,esp_b
             bool fuel=p->write.len>=2&&p->write.value[0]==82&&p->write.value[1]==9;
             bool sample=p->write.len==2&&p->write.value[0]==82&&p->write.value[1]==10;
             bool clock=p->write.len==CLOCK_SYNC_PACKET_BYTES&&p->write.value[0]==82&&p->write.value[1]==CLOCK_SYNC_COMMAND;
+            bool runs=p->write.len>=2&&p->write.value[0]==82&&p->write.value[1]==FUEL_LOG_COMMAND;
             if(clock){if(!clock_sync_receive(p->write.value,p->write.len))rc=ESP_GATT_OUT_OF_RANGE;}
-            else if(sample)fuel_sample_read_pending=true;
+            else if(sample){fuel_sample_read_pending=true;fuel_log_read_pending=false;}
+            else if(runs){if(fuel_tracker_select(p->write.value,p->write.len)){fuel_log_read_pending=true;fuel_sample_read_pending=false;}else rc=ESP_GATT_OUT_OF_RANGE;}
             else if(fuel){if(!fuel_calibration_receive(p->write.value,p->write.len))rc=ESP_GATT_OUT_OF_RANGE;}
             /* Map tile and matched-location frames from older apps are ignored. */
         }

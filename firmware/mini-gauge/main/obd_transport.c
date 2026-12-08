@@ -2,6 +2,7 @@
 #include "obd_session.h"
 #include "obd.h"
 #include "cx_ble.h"
+#include "fuel_tracker.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -71,6 +72,8 @@ static void clear_values(void)
         memcpy(latest.extremes, kept, sizeof(kept));
         xSemaphoreGive(value_lock);
     }
+    /* Losing the adapter or the session ends the current engine run. */
+    fuel_tracker_link_lost(esp_timer_get_time()/1000);
 }
 static void worker(void *arg)
 {
@@ -139,10 +142,14 @@ static void worker(void *arg)
         }
         if (pending && acked && completed) {
             bool ok;
+            static telemetry observed;
             if (xSemaphoreTake(value_lock, portMAX_DELAY) == pdTRUE) {
                 ok=obd_session_reply(&session,response.bytes,&latest,now);
+                observed=latest;
                 xSemaphoreGive(value_lock);
             } else ok=false;
+            /* Outside the value lock: a log write must not stall the UI snapshot. */
+            if (ok && obd_session_active(&session)) fuel_tracker_observe(&observed,now);
             pending=acked=completed=false;
             if (!ok) {
                 const char *kind=response_kind(response.bytes);
