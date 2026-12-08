@@ -5,140 +5,111 @@
 
 #include <math.h>
 
-enum { ARC_FRAME_MS = 30, ARC_SETTLE_MS = 240, SWEEP_RISE_MS = 620, SWEEP_HOLD_MS = 120,
-       SLIDE_MS = 260, SLIDE_DISTANCE = 44, DOT_SIZE = 6, DOT_ACTIVE = 20 };
+enum { ARC_FRAME_MS = 20, SWEEP_RISE_MS = 620, SWEEP_HOLD_MS = 120,
+       SLIDE_MS = 260, SLIDE_DISTANCE = 44, DOT_SIZE = 6, DOT_ACTIVE = 20, CONTROLS_HIDE_MS = 5000 };
 #define GAUGE_ACCENT 0xef674e
+#define GAUGE_BAND 0x3a1f1b /* Accent at ~20% over the background, drawn opaque. */
 #define GAUGE_SIZE 408
 #define GAUGE_START 135
 #define GAUGE_SWEEP 270
+/* Spring: omega 16 rad/s settles a step in about 0.3 s without overshoot. */
+#define SPRING_OMEGA 16.0f
+#define SPRING_STEP_S 0.005f
 
-static void set_arc(dashboard_arc_motion *motion, int32_t value)
+static void set_arc(dashboard_arc_motion *motion, float value)
 {
-    lv_arc_set_value(motion->arc, value);
-    if (motion->band) lv_arc_set_value(motion->band, value);
+    int32_t v = (int32_t)lroundf(LV_CLAMP(0.0f, value, (float)DASHBOARD_ARC_RANGE));
+    if (lv_arc_get_value(motion->arc) != v) lv_arc_set_value(motion->arc, v);
+    if (motion->band && lv_arc_get_value(motion->band) != v) lv_arc_set_value(motion->band, v);
 }
-static void set_range(dashboard_arc_motion *motion, int32_t max)
+/* 0..1 progress -> eased 0..1. */
+static float ease_out(float t) { float r = 1.0f - t; return 1.0f - r * r; }
+static float ease_in_out(float t) { return t < 0.5f ? 2 * t * t : 1.0f - 2 * (1.0f - t) * (1.0f - t); }
+
+static void settle(dashboard_arc_motion *motion)
 {
-    lv_arc_set_range(motion->arc, 0, max);
-    if (motion->band) lv_arc_set_range(motion->band, 0, max);
-}
-/* 0..1024 progress -> eased 0..1024. */
-static int32_t ease_out(int32_t t) { int32_t r = 1024 - t; return 1024 - r * r / 1024; }
-static int32_t ease_in_out(int32_t t)
-{
-    return t < 512 ? 2 * t * t / 1024 : 1024 - 2 * (1024 - t) * (1024 - t) / 1024;
+    motion->position = motion->target;
+    motion->velocity = 0;
+    motion->sweeping = false;
+    set_arc(motion, motion->position);
+    if (motion->timer) lv_timer_pause(motion->timer);
 }
 
 static void advance_arc(lv_timer_t *timer)
 {
     dashboard_arc_motion *motion = lv_timer_get_user_data(timer);
     if (lv_obj_get_screen(motion->arc) != lv_screen_active() || device_screen_is_off()) {
-        motion->has_reading = false;
-        motion->sweeping = false;
-        lv_timer_pause(timer);
+        settle(motion);
         return;
     }
-    int32_t max = lv_arc_get_max_value(motion->arc);
+    uint32_t now = lv_tick_get();
     if (motion->sweeping) {
-        uint32_t t = lv_tick_elaps(motion->sweep_started_at);
-        int32_t rest = motion->has_reading ? motion->target_value : 0;
-        if (t < SWEEP_RISE_MS) set_arc(motion, max * ease_out((int32_t)(t * 1024 / SWEEP_RISE_MS)) / 1024);
-        else if (t < SWEEP_RISE_MS + SWEEP_HOLD_MS) set_arc(motion, max);
+        uint32_t t = lv_tick_diff(now, motion->sweep_started_at);
+        float full = DASHBOARD_ARC_RANGE, rest = motion->target;
+        if (t < SWEEP_RISE_MS) set_arc(motion, full * ease_out((float)t / SWEEP_RISE_MS));
+        else if (t < SWEEP_RISE_MS + SWEEP_HOLD_MS) set_arc(motion, full);
         else if (t < DASHBOARD_SWEEP_MS) {
-            int32_t fall = (int32_t)((t - SWEEP_RISE_MS - SWEEP_HOLD_MS) * 1024 /
-                                     (DASHBOARD_SWEEP_MS - SWEEP_RISE_MS - SWEEP_HOLD_MS));
-            set_arc(motion, max - (int32_t)((int64_t)(max - rest) * ease_in_out(fall) / 1024));
-        } else {
-            motion->sweeping = false;
-            set_arc(motion, rest);
-            lv_timer_pause(timer);
-        }
+            float fall = (float)(t - SWEEP_RISE_MS - SWEEP_HOLD_MS) / (DASHBOARD_SWEEP_MS - SWEEP_RISE_MS - SWEEP_HOLD_MS);
+            set_arc(motion, full - (full - rest) * ease_in_out(fall));
+        } else settle(motion);
+        motion->last_frame = now;
         return;
     }
-    uint32_t elapsed = lv_tick_elaps(motion->started_at);
-    if (elapsed >= ARC_SETTLE_MS) {
-        set_arc(motion, motion->target_value);
-        lv_timer_pause(timer);
-        return;
+    float dt = lv_tick_diff(now, motion->last_frame) / 1000.0f;
+    motion->last_frame = now;
+    if (dt > 0.06f) dt = 0.06f;
+    /* Critically damped spring, integrated in small fixed steps for stability. */
+    while (dt > 0) {
+        float h = dt < SPRING_STEP_S ? dt : SPRING_STEP_S;
+        float accel = SPRING_OMEGA * SPRING_OMEGA * (motion->target - motion->position) -
+                      2.0f * SPRING_OMEGA * motion->velocity;
+        motion->velocity += accel * h;
+        motion->position += motion->velocity * h;
+        dt -= h;
     }
-
-    /* Ease out from the last visible value using elapsed time, even if a frame was delayed. */
-    int32_t remaining = ARC_SETTLE_MS - (int32_t)elapsed;
-    int64_t delta = (int64_t)motion->target_value - motion->start_value;
-    int32_t value = motion->target_value -
-        (int32_t)(delta * remaining * remaining / (ARC_SETTLE_MS * ARC_SETTLE_MS));
-    set_arc(motion, value);
+    if (fabsf(motion->target - motion->position) < 1.0f && fabsf(motion->velocity) < 20.0f) settle(motion);
+    else set_arc(motion, motion->position);
 }
 
 static void run_timer(dashboard_arc_motion *motion)
 {
-    if (lv_timer_get_paused(motion->timer)) {
-        lv_timer_reset(motion->timer);
-        lv_timer_resume(motion->timer);
-    }
+    if (!lv_timer_get_paused(motion->timer)) return;
+    motion->started_at = motion->last_frame = lv_tick_get();
+    lv_timer_reset(motion->timer);
+    lv_timer_resume(motion->timer);
 }
 
 void dashboard_arc_init(dashboard_arc_motion *motion, lv_obj_t *arc, lv_obj_t *band)
 {
     *motion = (dashboard_arc_motion){.arc = arc, .band = band};
+    lv_arc_set_range(arc, 0, DASHBOARD_ARC_RANGE);
+    if (band) lv_arc_set_range(band, 0, DASHBOARD_ARC_RANGE);
+    set_arc(motion, 0);
     motion->timer = lv_timer_create(advance_arc, ARC_FRAME_MS, motion);
     if (motion->timer) lv_timer_pause(motion->timer);
 }
 
-void dashboard_arc_sweep(dashboard_arc_motion *motion, int32_t max)
+void dashboard_arc_sweep(dashboard_arc_motion *motion)
 {
-    if (lv_arc_get_max_value(motion->arc) != max) set_range(motion, max);
-    set_arc(motion, 0);
+    motion->position = motion->velocity = motion->target = 0;
     motion->has_reading = false;
-    motion->target_value = 0;
+    set_arc(motion, 0);
     if (!motion->timer) return;
     motion->sweeping = true;
     motion->sweep_started_at = lv_tick_get();
     run_timer(motion);
 }
 
-void dashboard_arc_update(dashboard_arc_motion *motion, int32_t max, int32_t value, bool valid)
+void dashboard_arc_update(dashboard_arc_motion *motion, double max, double value, bool valid)
 {
-    int32_t old_max = lv_arc_get_max_value(motion->arc);
-    bool range_changed = old_max != max;
-    value = valid ? LV_CLAMP(0, value, max) : 0;
-    if (range_changed) {
-        /* Keep the needle where it is visually, then ease to the new reading. */
-        int32_t shown = old_max > 0 ? (int32_t)((int64_t)lv_arc_get_value(motion->arc) * max / old_max) : 0;
-        bool had_reading = motion->has_reading;
-        motion->sweeping = false;
-        set_range(motion, max);
-        set_arc(motion, shown);
-        motion->has_reading = valid;
-        motion->target_value = value;
-        if (!motion->timer || !had_reading || shown == value) {
-            if (motion->timer) lv_timer_pause(motion->timer);
-            set_arc(motion, value);
-            return;
-        }
-        motion->start_value = shown;
-        motion->started_at = lv_tick_get();
-        run_timer(motion);
-        return;
-    }
-    if (motion->sweeping) {
-        /* The sweep lands on the latest reading. */
-        motion->has_reading = valid;
-        motion->target_value = value;
-        return;
-    }
-    if (!motion->has_reading || !valid || !motion->timer) {
-        if (motion->timer) lv_timer_pause(motion->timer);
-        motion->has_reading = valid;
-        motion->target_value = value;
-        set_arc(motion, value);
-        return;
-    }
-    if (motion->target_value == value) return;
-
-    motion->start_value = lv_arc_get_value(motion->arc);
-    motion->target_value = value;
-    motion->started_at = lv_tick_get();
+    valid = valid && max > 0;
+    float target = valid ? (float)(LV_CLAMP(0.0, value / max, 1.0) * DASHBOARD_ARC_RANGE) : 0.0f;
+    motion->has_reading = valid;
+    if (motion->target == target && (motion->sweeping || !motion->timer || !lv_timer_get_paused(motion->timer) ||
+                                      motion->position == target)) return;
+    motion->target = target;
+    if (motion->sweeping) return; /* The sweep lands on the latest reading. */
+    if (!motion->timer) { settle(motion); return; }
     run_timer(motion);
 }
 
@@ -187,14 +158,52 @@ static lv_obj_t *key(lv_obj_t *parent,int w,int h,int x,int y,uint32_t color,lv_
           lv_obj_add_event_cb(o,consume_gesture,LV_EVENT_GESTURE,NULL);}
     return o;
 }
-static void caption(lv_obj_t *o,const char *s){text(o,s,&lv_font_montserrat_16,0xd6dce1,0,0);}
+/* Large overlay keys: shown by a tap, hidden by a tap on the backdrop or
+ * after five seconds without a press. Swipes on the backdrop still turn pages. */
+static void show_controls(lv_obj_t *controls,lv_timer_t *timer,bool show)
+{
+    if(!show){lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);if(timer)lv_timer_pause(timer);return;}
+    lv_obj_remove_flag(controls,LV_OBJ_FLAG_HIDDEN);
+    if(timer){lv_timer_reset(timer);lv_timer_resume(timer);}
+}
+static void controls_timeout(lv_timer_t *timer){show_controls(lv_timer_get_user_data(timer),timer,false);}
 static void toggle_controls(lv_event_t *event)
 {
     if(lv_event_get_target(event)!=lv_event_get_current_target(event))return;
     lv_obj_t *controls=lv_event_get_user_data(event);
-    if(lv_obj_has_flag(controls,LV_OBJ_FLAG_HIDDEN))lv_obj_remove_flag(controls,LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(controls,LV_OBJ_FLAG_HIDDEN);
+    lv_timer_t *timer=lv_obj_get_user_data(controls);
+    show_controls(controls,timer,lv_obj_has_flag(controls,LV_OBJ_FLAG_HIDDEN));
 }
+static void hide_controls(lv_event_t *event)
+{
+    if(lv_event_get_target(event)!=lv_event_get_current_target(event))return;
+    lv_obj_t *controls=lv_event_get_current_target(event);
+    show_controls(controls,lv_obj_get_user_data(controls),false);
+}
+static void keep_controls(lv_event_t *event)
+{
+    lv_timer_t *timer=lv_event_get_user_data(event);
+    if(timer)lv_timer_reset(timer);
+}
+static lv_obj_t *tile(lv_obj_t *controls,int w,int h,int x,int y,uint32_t color,uint32_t border,
+                      const char *icon,uint32_t icon_color,const char *label,bool row,lv_event_cb_t cb)
+{
+    lv_obj_t *o=key(controls,w,h,x,y,color,cb,false);
+    lv_obj_set_style_radius(o,row?h/2:28,0);lv_obj_set_style_border_color(o,lv_color_hex(border),0);
+    lv_obj_set_style_border_width(o,2,0);
+    lv_obj_set_style_bg_color(o,lv_color_lighten(lv_color_hex(color),40),LV_STATE_PRESSED);
+    lv_obj_add_event_cb(o,keep_controls,LV_EVENT_CLICKED,lv_obj_get_user_data(controls));
+    if(row){
+        text(o,icon,&lv_font_montserrat_24,icon_color,-34,0);
+        text(o,label,&lv_font_montserrat_24,0xf4f2ed,18,0);
+    } else {
+        text(o,icon,&lv_font_montserrat_32,icon_color,0,-17);
+        text(o,label,&lv_font_montserrat_20,0xf4f2ed,0,24);
+    }
+    return o;
+}
+void dashboard_controls_show(dashboard_view *view,bool show)
+{show_controls(view->controls,view->controls_timer,show);}
 static lv_obj_t *gauge_arc(lv_obj_t *screen,int width,uint32_t color,lv_opa_t opa,bool track)
 {
     lv_obj_t *a=lv_arc_create(screen);lv_obj_set_size(a,GAUGE_SIZE,GAUGE_SIZE);lv_obj_center(a);
@@ -239,7 +248,7 @@ dashboard_view dashboard_ui_create(lv_obj_t *screen,lv_event_cb_t home,lv_event_
     lv_obj_set_style_line_color(v.scale,lv_color_hex(0x2c343c),LV_PART_ITEMS);
     lv_obj_set_style_length(v.scale,11,LV_PART_INDICATOR);lv_obj_set_style_line_width(v.scale,3,LV_PART_INDICATOR);
     lv_obj_set_style_line_color(v.scale,lv_color_hex(0x56616b),LV_PART_INDICATOR);
-    v.band=gauge_arc(screen,22,GAUGE_ACCENT,LV_OPA_20,false);
+    v.band=gauge_arc(screen,13,GAUGE_BAND,LV_OPA_COVER,false);
     v.arc=gauge_arc(screen,7,GAUGE_ACCENT,LV_OPA_COVER,true);
     v.peak_dot=lv_obj_create(screen);lv_obj_remove_style_all(v.peak_dot);lv_obj_set_size(v.peak_dot,12,12);
     lv_obj_set_style_radius(v.peak_dot,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_opa(v.peak_dot,LV_OPA_COVER,0);
@@ -271,11 +280,19 @@ dashboard_view dashboard_ui_create(lv_obj_t *screen,lv_event_cb_t home,lv_event_
     }
     v.controls=lv_obj_create(screen);lv_obj_remove_style_all(v.controls);
     lv_obj_set_size(v.controls,466,466);lv_obj_center(v.controls);
-    lv_obj_remove_flag(v.controls,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
-    caption(key(v.controls,92,48,-98,150,0x161d24,home,false),LV_SYMBOL_HOME " 首页");
-    caption(key(v.controls,92,48,0,150,0x29201c,retry,false),"重连");
-    caption(key(v.controls,92,48,98,150,0x161d24,next,false),"下一页 " LV_SYMBOL_RIGHT);
+    lv_obj_set_style_radius(v.controls,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_color(v.controls,lv_color_hex(0x080b0e),0);lv_obj_set_style_bg_opa(v.controls,LV_OPA_80,0);
+    lv_obj_remove_flag(v.controls,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(v.controls,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_GESTURE_BUBBLE);
+    v.controls_timer=lv_timer_create(controls_timeout,CONTROLS_HIDE_MS,v.controls);
+    if(v.controls_timer)lv_timer_pause(v.controls_timer);
+    lv_obj_set_user_data(v.controls,v.controls_timer);
+    lv_obj_add_event_cb(v.controls,hide_controls,LV_EVENT_SHORT_CLICKED,NULL);
+    tile(v.controls,160,120,-90,8,0x161d24,0x2c343c,LV_SYMBOL_HOME,0xa8b3bd,"首页",false,home);
+    tile(v.controls,160,120,90,8,0x161d24,0x2c343c,LV_SYMBOL_RIGHT,0xef947a,"下一页",false,next);
+    tile(v.controls,212,72,0,138,0x2b1d18,0x5a3027,LV_SYMBOL_REFRESH,0xef947a,"重连",true,retry);
     lv_obj_add_event_cb(screen,toggle_controls,LV_EVENT_SHORT_CLICKED,v.controls);
+    show_controls(v.controls,v.controls_timer,false);
     dashboard_show_page(&v,0,DASHBOARD_PAGE_DOTS,0);
     return v;
 }
@@ -322,11 +339,11 @@ void dashboard_show_page(dashboard_view *view,unsigned index,unsigned count,int 
     lv_anim_set_values(&a,0,1024);lv_anim_set_duration(&a,SLIDE_MS);lv_anim_set_path_cb(&a,lv_anim_path_ease_out);
     slide_exec(view->content,0);lv_anim_start(&a);
 }
-void dashboard_peak_marker(dashboard_view *view,int32_t max,int32_t value,bool valid)
+void dashboard_peak_marker(dashboard_view *view,double max,double value,bool valid)
 {
     if(!valid||max<=0){lv_obj_add_flag(view->peak_dot,LV_OBJ_FLAG_HIDDEN);return;}
-    value=LV_CLAMP(0,value,max);
-    float angle=(GAUGE_START+(float)GAUGE_SWEEP*value/max)*3.14159265f/180.0f;
+    value=LV_CLAMP(0.0,value,max);
+    float angle=(GAUGE_START+(float)(GAUGE_SWEEP*value/max))*3.14159265f/180.0f;
     float radius=GAUGE_SIZE/2.0f-3.5f;
     lv_obj_align(view->peak_dot,LV_ALIGN_CENTER,(int32_t)lroundf(cosf(angle)*radius),(int32_t)lroundf(sinf(angle)*radius));
     lv_obj_remove_flag(view->peak_dot,LV_OBJ_FLAG_HIDDEN);

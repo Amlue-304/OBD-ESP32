@@ -135,7 +135,9 @@ static void open_gauge(lv_event_t *event)
     telemetry_clear(&data);
     fuel_calibration_clear_sample();
     lv_screen_load(gauge_screen);
-    dashboard_arc_sweep(&arc_motion, pages[page].arc_max);
+    dashboard_arc_sweep(&arc_motion);
+    /* Keys stay hidden until a tap: the dimmed overlay would slow the sweep. */
+    dashboard_controls_show(&view, false);
     sync_obd();
     show_page(0);
 }
@@ -146,9 +148,9 @@ static void format_value(char *text, size_t size, metric_id metric, double value
     else if (metric == METRIC_BOOST) snprintf(text, size, "%.1f", value > -0.05 && value < 0.05 ? 0.0 : value);
     else snprintf(text, size, "%.0f", value);
 }
-static int32_t arc_units(metric_id metric, double value)
+static double arc_units(metric_id metric, double value)
 {
-    return (int32_t)(metric == METRIC_BOOST ? value * 100 : value);
+    return metric == METRIC_BOOST ? value * 100 : value;
 }
 static void render_readings(int64_t now_ms, cx_status state)
 {
@@ -264,6 +266,21 @@ static void bench_collect_transfer(void)
     bench_frames++;
 }
 
+/* Render cost per refresh (start to ready), independent of how far the arc moved. */
+static int64_t bench_render_start_us;
+static unsigned bench_renders, bench_render_total_us, bench_render_max_us, bench_render_over_20ms;
+static void bench_render_timing(lv_event_t *event)
+{
+    if (!bench_running || lv_screen_active()!=gauge_screen || bench_step>BENCH_RPM_STEPS) return;
+    int64_t now=esp_timer_get_time();
+    if (lv_event_get_code(event)==LV_EVENT_REFR_START) { bench_render_start_us=now; return; }
+    if (!bench_render_start_us) return;
+    unsigned spent=(unsigned)(now-bench_render_start_us);
+    bench_render_start_us=0;
+    bench_renders++;bench_render_total_us+=spent;
+    if (spent>bench_render_max_us) bench_render_max_us=spent;
+    bench_render_over_20ms+=spent>20000;
+}
 static void bench_refresh(lv_event_t *event)
 {
     if (!bench_running || lv_screen_active()!=gauge_screen) return;
@@ -302,6 +319,9 @@ static void bench_tick(lv_timer_t *timer)
     if (bench_step<BENCH_RPM_STEPS) {
         bench_sample(METRIC_RPM,0x0c,rpm[bench_step % (sizeof(rpm)/sizeof(rpm[0]))],now_ms);
     } else if (bench_step==BENCH_RPM_STEPS) {
+        ESP_LOGI("obd_bench","Render refreshes=%u avg_us=%u max_us=%u over_20ms=%u",
+                 bench_renders,bench_renders?bench_render_total_us/bench_renders:0,
+                 bench_render_max_us,bench_render_over_20ms);
         ESP_LOGI("obd_bench","Animation frames=%u intervals=%u total_us=%u min_us=%u max_us=%u over_40ms=%u",
                  bench_frames,bench_intervals,bench_total_us,bench_min_us,bench_max_us,bench_long);
         page=4;
@@ -333,7 +353,8 @@ void app_main(void)
     unit_label=view.unit;detail_label=view.detail;mode_label=view.mode;status_label=view.status;
     dashboard_arc_init(&arc_motion, view.arc, view.band);
     update_ui(NULL);
-    lv_timer_create(update_ui,250,NULL);
+    /* Readings feed the arc spring ten times a second; labels redraw only on change. */
+    lv_timer_create(update_ui,100,NULL);
     home_screen=home_ui_create(open_gauge,open_settings);
     device_services_init(home_screen);
     device_services_home_page_changed(home_ui_pixel_visible());
@@ -341,6 +362,8 @@ void app_main(void)
     settings_ui_init(home_screen);
 #ifdef OBD_DESK_BENCH
     lv_display_add_event_cb(lv_display_get_default(),bench_refresh,LV_EVENT_FLUSH_START,NULL);
+    lv_display_add_event_cb(lv_display_get_default(),bench_render_timing,LV_EVENT_REFR_START,NULL);
+    lv_display_add_event_cb(lv_display_get_default(),bench_render_timing,LV_EVENT_REFR_READY,NULL);
     lv_timer_create(bench_tick,350,NULL);
 #endif
     if(!boot_animation_start(boot_screen, finish_boot_animation, boot_screen))
