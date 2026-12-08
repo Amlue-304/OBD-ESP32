@@ -55,6 +55,11 @@ static lv_obj_t *find_button_in(lv_obj_t *parent,const char *text){
  for(uint32_t i=0;i<lv_obj_get_child_count(parent);i++){
   lv_obj_t *o=lv_obj_get_child(parent,i);
   if(lv_obj_check_type(o,&lv_button_class)&&lv_obj_get_child_count(o)&&!strcmp(lv_label_get_text(lv_obj_get_child(o,0)),text))return o;
+  /* Option rows show "name" and "value" as two labels; match "name：value". */
+  if(lv_obj_check_type(o,&lv_button_class)&&lv_obj_get_child_count(o)>=2&&
+     lv_obj_check_type(lv_obj_get_child(o,0),&lv_label_class)&&lv_obj_check_type(lv_obj_get_child(o,1),&lv_label_class)){
+   char joined[96];snprintf(joined,sizeof(joined),"%s：%s",lv_label_get_text(lv_obj_get_child(o,0)),lv_label_get_text(lv_obj_get_child(o,1)));
+   if(!strcmp(joined,text))return o;}
   lv_obj_t *nested=find_button_in(o,text);if(nested)return nested;
  }return NULL;
 }
@@ -70,7 +75,7 @@ int main(void){lv_init();lv_display_t*d=lv_display_create(466,466);static uint8_
  draw();save("/tmp/mini-device-volume.ppm");
  show_page(SETTINGS_MENU);draw();
  assert(lv_obj_has_flag(menu_panel,LV_OBJ_FLAG_SCROLLABLE));
- assert(lv_obj_get_width(find_button("无线网络"))==270&&lv_obj_get_height(find_button("无线网络"))==62);
+ assert(lv_obj_get_width(find_button("无线网络"))==284&&lv_obj_get_height(find_button("无线网络"))==60);
  assert(lv_obj_get_scroll_bottom(menu_panel)>0);
  lv_obj_scroll_to_view(find_button("关机"),LV_ANIM_OFF);lv_obj_update_layout(screen);
  lv_area_t power_bounds,panel_bounds;lv_obj_get_coords(find_button("关机"),&power_bounds);lv_obj_get_coords(menu_panel,&panel_bounds);
