@@ -23,6 +23,9 @@ static telemetry latest;
 static atomic_bool overrun;
 static atomic_int poll_mode;
 static _Atomic uint32_t focus_metrics;
+/* Guarded by value_lock. speed_seq counts every reading ever stored. */
+static obd_speed_sample speed_history[OBD_SPEED_HISTORY];
+static uint32_t speed_seq;
 /* Report only fixed response categories, never response payloads. */
 static const char *response_kind(const char *text)
 {
@@ -54,6 +57,27 @@ bool obd_transport_snapshot(telemetry *out)
     if (!out || !value_lock || xSemaphoreTake(value_lock, pdMS_TO_TICKS(10)) != pdTRUE) return false;
     *out = latest; xSemaphoreGive(value_lock); return true;
 }
+unsigned obd_transport_speed_samples(uint32_t *cursor, obd_speed_sample *out, unsigned max, bool *lost)
+{
+    if (lost) *lost = false;
+    if (!cursor || !out || !value_lock || xSemaphoreTake(value_lock, pdMS_TO_TICKS(10)) != pdTRUE) return 0;
+    uint32_t first = *cursor;
+    if (speed_seq - first > OBD_SPEED_HISTORY) {
+        if (lost) *lost = true;
+        first = speed_seq - OBD_SPEED_HISTORY;
+    }
+    unsigned n = 0;
+    for (uint32_t seq = first; seq != speed_seq && n < max; seq++, n++) out[n] = speed_history[seq % OBD_SPEED_HISTORY];
+    *cursor = first + n;
+    xSemaphoreGive(value_lock);
+    return n;
+}
+uint32_t obd_transport_speed_cursor(void)
+{
+    uint32_t seq = 0;
+    if (value_lock && xSemaphoreTake(value_lock, pdMS_TO_TICKS(10)) == pdTRUE) { seq = speed_seq; xSemaphoreGive(value_lock); }
+    return seq;
+}
 void obd_transport_set_focus(uint32_t metrics) { atomic_store(&focus_metrics, metrics); }
 void obd_transport_clear_extremes(void)
 {
@@ -78,7 +102,7 @@ static void worker(void *arg)
     const uint16_t none = UINT16_MAX;
     uint16_t current=none, write_handle=0;
     bool pending=false, acked=false, completed=false, session_started=false;
-    int64_t deadline=0, settle_until=0;
+    int64_t deadline=0, settle_until=0, sent_at=0;
     int64_t next_kline_request=0;
     int64_t last_background_request=0;
     bool background_sent=false;
@@ -140,7 +164,15 @@ static void worker(void *arg)
         if (pending && acked && completed) {
             bool ok;
             if (xSemaphoreTake(value_lock, portMAX_DELAY) == pdTRUE) {
-                ok=obd_session_reply(&session,response.bytes,&latest,now);
+                /* Readings are stamped midway through the request round trip. */
+                int64_t stamp=obd_session_active(&session) ? (sent_at+now)/2 : now;
+                int64_t before=latest.samples[METRIC_SPEED].timestamp_ms;
+                ok=obd_session_reply(&session,response.bytes,&latest,stamp);
+                const metric_sample *speed=&latest.samples[METRIC_SPEED];
+                if(ok && speed->valid && speed->timestamp_ms!=before){
+                    speed_history[speed_seq%OBD_SPEED_HISTORY]=(obd_speed_sample){speed->value,speed->timestamp_ms,speed_seq};
+                    speed_seq++;
+                }
                 xSemaphoreGive(value_lock);
             } else ok=false;
             pending=acked=completed=false;
@@ -179,6 +211,7 @@ static void worker(void *arg)
             snprintf(command,sizeof(command),"%s",cmd);
             obd_response_reset(&response); pending=true; acked=completed=false;
             deadline=now+(active ? 5000 : 30000);
+            sent_at=now;
             if (active && session.protocol!=OBD_PROTOCOL_CAN11_500)
                 next_kline_request=now+KLINE_REQUEST_INTERVAL_MS;
             if(active && mode!=OBD_POLL_FULL){last_background_request=now;background_sent=true;}

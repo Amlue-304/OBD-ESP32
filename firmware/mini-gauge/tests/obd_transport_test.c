@@ -85,6 +85,14 @@ int main(void)
  assert(got && atomic_load(&streaming));assert(values.samples[METRIC_RPM].value==1726);
  assert(values.samples[METRIC_SPEED].valid && values.samples[METRIC_SPEED].value==0);
  assert(values.samples[METRIC_COOLANT].value==85 && !atomic_load(&aborts));
+ /* Every speed reading is kept in order for timed runs. */
+ {uint32_t cursor=0;obd_speed_sample run[OBD_SPEED_HISTORY];bool lost;
+  unsigned n=obd_transport_speed_samples(&cursor,run,OBD_SPEED_HISTORY,&lost);
+  assert(n>=3&&cursor==run[n-1].seq+1&&run[n-1].kmh==0);
+  for(unsigned i=1;i<n;i++)assert(run[i].seq==run[i-1].seq+1&&run[i].t_ms>=run[i-1].t_ms);
+  assert(obd_transport_speed_samples(&cursor,run,OBD_SPEED_HISTORY,&lost)==0&&!lost);
+  uint32_t stale=cursor-OBD_SPEED_HISTORY-5;
+  assert(obd_transport_speed_samples(&stale,run,OBD_SPEED_HISTORY,&lost)<=OBD_SPEED_HISTORY&&lost);}
  obd_transport_set_polling(false);obd_transport_disconnected(1);pause_ms(200);
  assert(obd_transport_snapshot(&values));assert(!values.samples[METRIC_SPEED].valid);
  int search_aborts=atomic_load(&aborts);

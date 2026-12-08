@@ -97,6 +97,9 @@ int main(void) {
  static const char *const none_page[]={"010C","010D","0105","015C"};
  obd_session_set_focus(&s,OBD_FOCUS(METRIC_BOOST));s.cursor=0;
  for(unsigned i=0;i<sizeof(none_page)/sizeof(none_page[0]);i++)run_mode(&s,&t,OBD_POLL_FULL,none_page[i],"NO DATA\r>");
+ /* Timed runs ask only for the focused PID, with no rotation slot. */
+ obd_session_set_focus(&s,OBD_FOCUS(METRIC_SPEED)|OBD_FOCUS_ONLY);s.cursor=0;
+ for(int i=0;i<6;i++)run_mode(&s,&t,OBD_POLL_FULL,"010D","NO DATA\r>");
  obd_session_set_focus(&s,OBD_FOCUS(METRIC_MANIFOLD));
  run_mode(&s,&t,OBD_POLL_FULL,"010B","7E8 03 41 0B 96\r>");
  run_mode(&s,&t,OBD_POLL_FULL,"010B","7E8 03 41 0B C8\r>");

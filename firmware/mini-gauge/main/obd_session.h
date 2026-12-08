@@ -21,6 +21,8 @@ typedef struct {
     unsigned focus_cursor, slot;
 } obd_session;
 #define OBD_FOCUS(metric) (UINT32_C(1) << (metric))
+/* With this bit, full polling asks only for the focused metrics (timed runs). */
+#define OBD_FOCUS_ONLY (UINT32_C(1) << 31)
 typedef enum {
     OBD_POLL_OFF,
     OBD_POLL_PAUSED,

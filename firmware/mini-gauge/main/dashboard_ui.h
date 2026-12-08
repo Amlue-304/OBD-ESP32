@@ -38,7 +38,7 @@ void dashboard_show_page(dashboard_view *view, unsigned index, unsigned count, i
 void dashboard_peak_marker(dashboard_view *view, double max, double value, bool valid);
 /* -1 = previous, +1 = next; consumes the rest of a recognized swipe. */
 int dashboard_swipe_step(lv_event_t *event);
-lv_obj_t *home_ui_create(lv_event_cb_t dashboard, lv_event_cb_t settings);
+lv_obj_t *home_ui_create(lv_event_cb_t dashboard, lv_event_cb_t accel, lv_event_cb_t settings);
 bool home_ui_pixel_visible(void);
 /* Gauge dial on the Home menu: short status line, and a ring that follows
  * engine speed (0..1 of full scale) while live data is arriving. */

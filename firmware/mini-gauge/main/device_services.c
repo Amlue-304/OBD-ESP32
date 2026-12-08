@@ -457,8 +457,8 @@ void device_services_init(lv_obj_t *home)
     lv_obj_remove_style_all(shutdown_icon);
     lv_obj_remove_flag(shutdown_icon, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(shutdown_icon, 38, 38);
-    /* Beside the Home settings dial, inside the round edge. */
-    lv_obj_align(shutdown_icon, LV_ALIGN_CENTER, -94, 150);
+    /* Left of the Home 0-100 dial, inside the round edge. */
+    lv_obj_align(shutdown_icon, LV_ALIGN_CENTER, -150, 118);
     lv_obj_add_flag(shutdown_icon, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(shutdown_icon, draw_shutdown_icon, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_t *power_glyph = lv_label_create(shutdown_icon);

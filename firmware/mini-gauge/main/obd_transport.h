@@ -15,6 +15,16 @@ void obd_transport_disconnected(uint16_t handle);
 void obd_transport_notify(uint16_t handle, const uint8_t *data, size_t len);
 void obd_transport_ack(uint16_t handle, int status);
 bool obd_transport_snapshot(telemetry *out);
+/* Every vehicle speed reading in arrival order, for timed runs. t_ms is the
+ * midpoint between sending the request and completing the reply, the best
+ * estimate of when the ECU sampled it. */
+typedef struct { double kmh; int64_t t_ms; uint32_t seq; } obd_speed_sample;
+enum { OBD_SPEED_HISTORY = 32 };
+/* Copies samples newer than *cursor (oldest first) and advances it; returns
+ * the count. *lost is set when older samples were overwritten before reading. */
+unsigned obd_transport_speed_samples(uint32_t *cursor, obd_speed_sample *out, unsigned max, bool *lost);
+/* Cursor positioned after the newest stored reading. */
+uint32_t obd_transport_speed_cursor(void);
 /* Metrics shown on the gauge page (OBD_FOCUS bits); 0 restores the even rotation. */
 void obd_transport_set_focus(uint32_t metrics);
 /* Start new peak/low records without dropping the latest readings. */
