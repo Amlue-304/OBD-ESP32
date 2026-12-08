@@ -5,6 +5,7 @@
 #include "../main/clock_sync.c"
 #include "dashboard_ui.h"
 #include "pixel_home.h"
+#include "accel_ui.h"
 #include <stdlib.h>
 static unsigned clicks,swipe_page_index,swipes;
 static void swiped(lv_event_t *e){int step=dashboard_swipe_step(e);if(step){swipe_page_index=(swipe_page_index+7+step)%7;swipes++;}}
@@ -103,13 +104,73 @@ static void check_pages(dashboard_view *v)
     assert(cx > 233 + 130 && cy > 233 + 130); /* Arc end, lower right. */
     dashboard_peak_marker(v, 7000, 0, false);assert(lv_obj_has_flag(v->peak_dot, LV_OBJ_FLAG_HIDDEN));
 }
+static lv_obj_t *label_with(lv_obj_t *parent,const char *wanted)
+{
+    for(unsigned i=0;i<lv_obj_get_child_count(parent);i++){
+        lv_obj_t *o=lv_obj_get_child(parent,i);
+        if(lv_obj_check_type(o,&lv_label_class)&&!lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN)&&!strcmp(lv_label_get_text(o),wanted))return o;
+    }
+    return NULL;
+}
+static void check_accel(void)
+{
+    unsigned base=clicks;
+    lv_obj_t *a=accel_ui_create(clicked,clicked);lv_screen_load(a);lv_obj_update_layout(a);
+    lv_obj_t *panel=NULL;
+    for(unsigned i=0;i<lv_obj_get_child_count(a);i++){lv_obj_t*o=lv_obj_get_child(a,i);if(lv_obj_get_width(o)==466)panel=o;}
+    assert(panel&&lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&!accel_ui_records_visible());
+    accel_ui_model m={.link=ACCEL_LINK_CONNECTING};
+    accel_ui_update(&m);assert(label_with(a,"正在连接 OBD")&&label_with(a,"--.--")&&label_with(a,"-- km/h"));
+    m=(accel_ui_model){.link=ACCEL_LINK_LIVE,.state=ACCEL_READY,.rate_x10=145,.best_ms=6820};
+    accel_ui_update(&m);frames(30);
+    assert(label_with(a,"准备就绪  起步即计时")&&label_with(a,"0.00")&&label_with(a,"最佳 6.82 s    14.5 Hz"));
+    save_ui("/tmp/mini-accel-ready.ppm");
+    m.state=ACCEL_RUNNING;m.kmh=63;m.shown_ms=3418;accel_ui_update(&m);frames(30);
+    assert(label_with(a,"计时中")&&label_with(a,"3.41")&&label_with(a,"63 km/h"));
+    save_ui("/tmp/mini-accel-running.ppm");
+    m.state=ACCEL_DONE;m.outcome=ACCEL_OK;m.kmh=104;m.shown_ms=6541;m.rank=1;m.best_ms=6541;
+    accel_ui_update(&m);frames(30);assert(label_with(a,"新纪录")&&label_with(a,"6.54"));
+    save_ui("/tmp/mini-accel-record.ppm");
+    m.rank=4;accel_ui_update(&m);assert(label_with(a,"第 4 名"));
+    m.rank=0;accel_ui_update(&m);assert(label_with(a,"未进前十"));
+    m.outcome=ACCEL_COARSE;accel_ui_update(&m);assert(label_with(a,"采样间隔过大  不计成绩")&&label_with(a,"--.--"));
+    m.state=ACCEL_ABORTED;m.outcome=ACCEL_LIFTED;m.kmh=58;accel_ui_update(&m);
+    assert(label_with(a,"中途松油门  已作废")&&label_with(a,"--.--"));
+    save_ui("/tmp/mini-accel-lifted.ppm");
+    /* Unchanged readings redraw nothing. */
+    lv_refr_now(NULL);{unsigned b=rendered_stripes;accel_ui_update(&m);lv_refr_now(NULL);assert(rendered_stripes==b);}
+    /* Keys: list first, Home second; both inside the round edge. */
+    check_buttons(a);assert(clicks==base+1&&accel_ui_records_visible());
+    accel_records r={0};
+    accel_record runs[]={{7120,1765190000,132,110},{6541,1765197000,145,95},{0,0,0,0},{8030,0,88,160}};
+    runs[2]=(accel_record){6890,1765193600,140,120};
+    for(unsigned i=0;i<4;i++)accel_records_insert(&r,runs[i]);
+    accel_ui_records(&r);
+    assert(label_with(panel,"6.54 s")&&label_with(panel,"8.03 s")&&label_with(panel,"4")&&!label_with(panel,"5"));
+    assert(label_with(panel,"12-08 12:30")&&label_with(panel,"--"));
+    save_ui("/tmp/mini-accel-records.ppm");
+    lv_obj_t *clear=NULL,*back=NULL;
+    for(unsigned i=0;i<lv_obj_get_child_count(panel);i++){lv_obj_t*o=lv_obj_get_child(panel,i);
+        if(!lv_obj_check_type(o,&lv_button_class))continue;if(!clear)clear=o;else back=o;}
+    assert(clear&&back);
+    /* Clearing takes a second tap; the prompt lapses after three seconds. */
+    lv_obj_send_event(clear,LV_EVENT_CLICKED,NULL);assert(clicks==base+1&&label_with(clear,"确认"));
+    for(int i=0;i<35;i++){lv_tick_inc(100);lv_timer_handler();}
+    assert(label_with(clear,"清空"));
+    lv_obj_send_event(clear,LV_EVENT_CLICKED,NULL);lv_obj_send_event(clear,LV_EVENT_CLICKED,NULL);
+    assert(clicks==base+2&&label_with(clear,"清空"));
+    accel_ui_records(&(accel_records){0});assert(label_with(panel,"还没有成绩\n停车后全油门起步即可自动计时"));
+    save_ui("/tmp/mini-accel-empty.ppm");
+    check_buttons(panel);assert(!accel_ui_records_visible());
+    puts("0-100 timer screen: states, record list and two-tap clear passed");
+}
 int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_display_set_flush_cb(lv_display_get_default(),capture);
  lv_obj_t *boot=lv_obj_create(NULL);boot_ui_create(boot);lv_screen_load(boot);save_ui("/tmp/mini-boot-native.ppm");
  unsigned black=0;for(unsigned i=0;i<466*466;i++)if(pixels[i]==0)black++;
  assert(black>466*466*95/100);assert(pixels[100*466+233]==0);
  cs=CX_SCANNING;ms=MAP_OFF;ws=WIFI_OFF;saved[0]=35;saved[1]=0;
  lv_indev_t *input=lv_indev_create();lv_indev_set_type(input,LV_INDEV_TYPE_POINTER);lv_indev_set_read_cb(input,read_pointer);lv_indev_set_display(input,lv_display_get_default());lv_indev_set_mode(input,LV_INDEV_MODE_EVENT);
- lv_obj_t*h=home_ui_create(clicked,clicked);device_services_init(h);
+ lv_obj_t*h=home_ui_create(clicked,clicked,clicked);device_services_init(h);
  device_services_home_page_changed(home_ui_pixel_visible());
  lv_screen_load(h);update_home();lv_obj_update_layout(h);
  lv_obj_t *menu=lv_obj_get_child(h,1);
@@ -177,7 +238,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;
  for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);if(lv_obj_check_type(o,&lv_button_class)){home_buttons++;assert(lv_obj_get_height(o)>=100);}}
- assert(home_buttons==2);
+ assert(home_buttons==3);
  {lv_area_t icon,key;lv_obj_get_coords(shutdown_icon,&icon);
   for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);
    if(!lv_obj_check_type(o,&lv_button_class))continue;lv_obj_get_coords(o,&key);
@@ -186,7 +247,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  home_ui_vehicle("已关闭",false,0.9);save_ui("/tmp/mini-home-native.ppm");
  home_ui_vehicle("42 km/h",true,0.38);save_ui("/tmp/mini-home-live.ppm");
  home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);{unsigned b=rendered_stripes;home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);assert(rendered_stripes==b);}
- home_ui_vehicle("未连接",false,0);check_buttons(menu);assert(clicks==2);
+ home_ui_vehicle("未连接",false,0);check_buttons(menu);assert(clicks==3);clicks=2; /* Count the gauge checks from two as before. */
  drag(input,310,200,-160,0);assert(home_ui_pixel_visible()&&clicks==2);
  assert(lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  drag(input,310,200,-160,0);assert(!home_ui_pixel_visible()&&clicks==2);
@@ -225,4 +286,5 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  lv_label_set_text(v.title,"发动机转速");lv_label_set_text(v.value,"3250");lv_label_set_text(v.unit,"rpm");lv_label_set_text(v.detail,"");
  lv_label_set_text(v.peak,LV_SYMBOL_UP " 6120 rpm");lv_arc_set_range(v.arc,0,7000);lv_arc_set_value(v.arc,3250);lv_arc_set_range(v.band,0,7000);lv_arc_set_value(v.band,3250);
  dashboard_peak_marker(&v,7000,6120,true);dashboard_show_page(&v,0,7,0);save_ui("/tmp/mini-obd-rpm.ppm");
+ check_accel();
  puts("Native Home/OBD render, circular button bounds and callbacks passed");return 0;}

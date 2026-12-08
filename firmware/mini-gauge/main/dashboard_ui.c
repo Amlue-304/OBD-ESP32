@@ -368,10 +368,10 @@ bool home_ui_pixel_visible(void)
 {return home_pixel && !lv_obj_has_flag(home_pixel,LV_OBJ_FLAG_HIDDEN);}
 static lv_obj_t *home_ring, *home_status;
 /* Round watch-style keys: a large gauge dial with a live RPM ring, and a
- * smaller settings dial below. Both stay at least 100 px for gloved taps. */
-static lv_obj_t *dial(lv_obj_t *parent,int size,int y,uint32_t color,uint32_t border,lv_event_cb_t cb)
+ * row of two smaller dials below: the 0-100 timer and settings. All stay at least 100 px for gloved taps. */
+static lv_obj_t *dial(lv_obj_t *parent,int size,int x,int y,uint32_t color,uint32_t border,lv_event_cb_t cb)
 {
-    lv_obj_t *o=key(parent,size,size,0,y,color,cb,true);
+    lv_obj_t *o=key(parent,size,size,x,y,color,cb,true);
     lv_obj_set_style_radius(o,LV_RADIUS_CIRCLE,0);
     lv_obj_set_style_border_width(o,2,0);lv_obj_set_style_border_color(o,lv_color_hex(border),0);
     lv_obj_set_style_bg_color(o,lv_color_lighten(lv_color_hex(color),36),LV_STATE_PRESSED);
@@ -387,7 +387,7 @@ void home_ui_vehicle(const char *status,bool live,double rpm_fraction)
     int32_t ring=live?(int32_t)lroundf((float)LV_CLAMP(0.0,rpm_fraction,1.0)*DASHBOARD_ARC_RANGE):0;
     if(lv_arc_get_value(home_ring)!=ring)lv_arc_set_value(home_ring,ring);
 }
-lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
+lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t accel,lv_event_cb_t settings)
 {
     lv_obj_t *screen=lv_obj_create(NULL);base(screen);
     lv_obj_add_flag(screen,LV_OBJ_FLAG_CLICKABLE);
@@ -407,7 +407,7 @@ lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
     lv_arc_set_bg_angles(face,0,360);lv_obj_remove_style(face,NULL,LV_PART_KNOB);
     lv_obj_remove_style(face,NULL,LV_PART_INDICATOR);lv_obj_remove_flag(face,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_arc_width(face,2,LV_PART_MAIN);lv_obj_set_style_arc_color(face,lv_color_hex(0x161c22),LV_PART_MAIN);
-    lv_obj_t *o=dial(home_menu,204,-14,0x15110f,0x3a2620,dashboard);
+    lv_obj_t *o=dial(home_menu,204,0,-14,0x15110f,0x3a2620,dashboard);
     home_ring=lv_arc_create(o);lv_obj_set_size(home_ring,176,176);lv_obj_center(home_ring);
     lv_arc_set_rotation(home_ring,GAUGE_START);lv_arc_set_bg_angles(home_ring,0,GAUGE_SWEEP);
     lv_arc_set_range(home_ring,0,DASHBOARD_ARC_RANGE);lv_arc_set_value(home_ring,0);
@@ -420,7 +420,10 @@ lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t settings)
     home_status=text(o,"未连接",&lv_font_montserrat_16,0x8f9ba5,0,30);
     lv_obj_set_width(home_status,140);lv_label_set_long_mode(home_status,LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(home_status,LV_TEXT_ALIGN_CENTER,0);
-    o=dial(home_menu,100,150,0x141a20,0x2c343c,settings);
+    o=dial(home_menu,100,-60,150,0x15110f,0x3a2620,accel);
+    text(o,"0-100",&lv_font_montserrat_20,0xef947a,0,-12);
+    text(o,"加速",&lv_font_montserrat_16,0xd6dce1,0,18);
+    o=dial(home_menu,100,60,150,0x141a20,0x2c343c,settings);
     text(o,LV_SYMBOL_SETTINGS,&lv_font_montserrat_24,0xa8b3bd,0,-12);
     text(o,"设置",&lv_font_montserrat_16,0xd6dce1,0,20);
     return screen;

@@ -18,6 +18,8 @@
 #include "screen_care.h"
 #include "fuel_calibration.h"
 #include "fuel_tracker.h"
+#include "accel_ui.h"
+#include "clock_sync.h"
 #ifdef OBD_DESK_BENCH
 #include "obd.h"
 #endif
@@ -26,7 +28,7 @@
 static const char *TAG = "mini_gauge";
 static unsigned page;
 static telemetry data;
-static lv_obj_t *home_screen, *gauge_screen;
+static lv_obj_t *home_screen, *gauge_screen, *accel_screen;
 static lv_obj_t *title_label, *value_label, *unit_label, *detail_label;
 static lv_obj_t *mode_label, *status_label, *peak_label;
 static dashboard_view view;
@@ -52,7 +54,7 @@ static void sync_obd(void)
     if(!obd_ready)return;
     lv_obj_t *active=lv_screen_active();
     bool wanted=obd_override!=OBD_FORCED_OFF;
-    obd_poll_mode mode=!wanted ? OBD_POLL_OFF : active==gauge_screen ? OBD_POLL_FULL :
+    obd_poll_mode mode=!wanted ? OBD_POLL_OFF : active==gauge_screen||active==accel_screen ? OBD_POLL_FULL :
         active==home_screen ? OBD_POLL_HOME : OBD_POLL_SPEED;
     if(obd_transport_mode()!=mode)obd_transport_set_mode(mode);
     if(cx_ble_is_enabled()!=wanted)cx_ble_set_enabled(wanted);
@@ -143,6 +145,92 @@ static void open_gauge(lv_event_t *event)
     show_page(0);
 }
 static void open_settings(lv_event_t *event) { (void)event; settings_ui_open(); sync_obd(); }
+
+/* 0-100 km/h timer: every speed reading, with its own timestamp, goes to the
+ * timer; only vehicle speed is polled while the screen is shown. */
+enum { ACCEL_REFRESH_MS = 50, ACCEL_RATE_WINDOW_MS = 2000, ACCEL_LIVE_MS = 2000 };
+static accel_timer accel;
+static accel_records accel_best;
+static uint32_t accel_cursor;
+static unsigned accel_rank;
+static int64_t accel_rate_start;
+static unsigned accel_rate_count;
+static uint16_t accel_rate_x10;
+static void accel_handle(accel_event event)
+{
+    if(event==ACCEL_EVENT_ARMED||event==ACCEL_EVENT_STARTED)accel_rank=0;
+    if(event==ACCEL_EVENT_STARTED)screen_care_note_content();
+    if(event!=ACCEL_EVENT_FINISHED)return;
+    accel_rank=0;
+    if(accel.result.outcome!=ACCEL_OK)return;
+    int64_t local=0;
+    accel_record run={.elapsed_ms=accel.result.elapsed_ms,.rate_x10=accel.result.rate_x10,
+                      .max_gap_ms=accel.result.max_gap_ms};
+    if(clock_sync_local_seconds(&local)&&local>0)run.when=(uint32_t)local;
+    accel_rank=accel_records_insert(&accel_best,run);
+    if(accel_rank){
+        if(!accel_records_save(&accel_best))ESP_LOGW(TAG,"0-100 records not saved");
+        accel_ui_records(&accel_best);
+    }
+    ESP_LOGI(TAG,"0-100 run %u ms rank %u (%u readings, max gap %u ms)",(unsigned)run.elapsed_ms,
+             accel_rank,accel.result.samples,accel.result.max_gap_ms);
+}
+static void accel_refresh(lv_timer_t *timer)
+{
+    (void)timer;
+    if(lv_screen_active()!=accel_screen||device_screen_is_off())return;
+    int64_t now=esp_timer_get_time()/1000;
+    bool enabled=cx_ble_is_enabled();
+    bool streaming=enabled&&cx_ble_status()==CX_STREAMING;
+    obd_speed_sample samples[OBD_SPEED_HISTORY];
+    bool lost=false;
+    unsigned count=streaming?obd_transport_speed_samples(&accel_cursor,samples,OBD_SPEED_HISTORY,&lost):0;
+    if(lost)ESP_LOGW(TAG,"0-100: speed readings overwritten before use");
+    for(unsigned i=0;i<count;i++){
+        accel_handle(accel_timer_feed(&accel,samples[i].kmh,samples[i].t_ms));
+        if(accel.state==ACCEL_RUNNING)screen_care_note_content();
+    }
+    accel_handle(accel_timer_tick(&accel,now));
+    accel_rate_count+=count;
+    if(now-accel_rate_start>=ACCEL_RATE_WINDOW_MS){
+        accel_rate_x10=(uint16_t)(accel_rate_count*10000/(unsigned)(now-accel_rate_start));
+        accel_rate_start=now;accel_rate_count=0;
+    }
+    bool live=streaming&&accel.has_last&&now-accel.last_t<=ACCEL_LIVE_MS;
+    accel_ui_model model={
+        .link=!enabled?ACCEL_LINK_OFF:!streaming?ACCEL_LINK_CONNECTING:live?ACCEL_LINK_LIVE:ACCEL_LINK_NO_SPEED,
+        .state=accel.state,.outcome=accel.result.outcome,.kmh=live?accel.last_kmh:0,
+        .shown_ms=accel.state==ACCEL_RUNNING?accel_timer_running_ms(&accel,now):accel.result.elapsed_ms,
+        .rank=accel_rank,.best_ms=accel_best.count?accel_best.runs[0].elapsed_ms:0,
+        .rate_x10=accel.state==ACCEL_DONE&&accel.result.outcome==ACCEL_OK?accel.result.rate_x10:accel_rate_x10,
+    };
+    accel_ui_update(&model);
+}
+static void open_accel(lv_event_t *event)
+{
+    (void)event;
+    if(obd_override==OBD_FORCED_OFF)obd_override=OBD_AUTO;
+    accel_timer_reset(&accel);accel_rank=0;
+    accel_rate_start=esp_timer_get_time()/1000;accel_rate_count=0;accel_rate_x10=0;
+    accel_cursor=obd_transport_speed_cursor();
+    obd_transport_set_focus(OBD_FOCUS(METRIC_SPEED)|OBD_FOCUS_ONLY);
+    accel_ui_show_records(false);
+    lv_screen_load(accel_screen);
+    sync_obd();
+    accel_refresh(NULL);
+}
+static void accel_home(lv_event_t *event)
+{
+    obd_transport_set_focus(0);
+    go_home(event);
+}
+static void accel_clear(lv_event_t *event)
+{
+    (void)event;
+    if(!accel_records_clear(&accel_best))ESP_LOGW(TAG,"0-100 records not cleared from storage");
+    accel_rank=0;
+    accel_ui_records(&accel_best);
+}
 static void format_value(char *text, size_t size, metric_id metric, double value)
 {
     if (metric == METRIC_VOLTAGE) snprintf(text, size, "%.2f", value);
@@ -386,7 +474,12 @@ void app_main(void)
     update_ui(NULL);
     /* Readings feed the arc spring ten times a second; labels redraw only on change. */
     lv_timer_create(update_ui,100,NULL);
-    home_screen=home_ui_create(open_gauge,open_settings);
+    accel_records_load(&accel_best);
+    accel_screen=accel_ui_create(accel_home,accel_clear);
+    accel_ui_records(&accel_best);
+    screen_care_register_driving(accel_screen);
+    lv_timer_create(accel_refresh,ACCEL_REFRESH_MS,NULL);
+    home_screen=home_ui_create(open_gauge,open_accel,open_settings);
     device_services_init(home_screen);
     device_services_home_page_changed(home_ui_pixel_visible());
     device_idle_register_obd_screen(gauge_screen, go_home);

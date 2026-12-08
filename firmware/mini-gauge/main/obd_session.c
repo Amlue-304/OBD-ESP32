@@ -78,7 +78,7 @@ const char *obd_session_next_for_mode(obd_session *s, obd_poll_mode mode)
         } else if (s->focus) {
             /* Two focused requests, then one from the rest; fall back to
              * whichever group still has a supported PID. */
-            bool want_focus = s->slot++ % 3 != 2;
+            bool want_focus = (s->focus & OBD_FOCUS_ONLY) || s->slot++ % 3 != 2;
             int i = pick_unique(s, want_focus ? &s->focus_cursor : &s->cursor, want_focus);
             if (i < 0) i = pick_unique(s, want_focus ? &s->cursor : &s->focus_cursor, !want_focus);
             if (i >= 0) { s->pending_pid = (int)(UNIQUE_BASE + i); cmd = unique_requests[i].command; }
