@@ -99,6 +99,10 @@ def main():
         exe=OUT/name
         run(base[:1]+flags+base[1:]+[FW/f for f in files]+fonts+[OUT/'lvgl/lib/liblvgl.a','-lm','-lz','-o',exe])
         run([exe],env=env)
+    # Screen care includes its own source and runs with the ESP-IDF stubs (NVS, timer, random).
+    run(base[:1]+['-DESP_PLATFORM','-I'+str(FW/'tests/screen_care_host')]+base[1:]+
+        [FW/'tests/screen_care_test.c',OUT/'lvgl/lib/liblvgl.a','-lm','-o',OUT/'screen-care'])
+    run([OUT/'screen-care'])
     obd_sources=[FW/f'main/{name}.c' for name in ('obd_session','obd','telemetry')]
     run(base+[FW/'tests/obd_test.c',FW/'main/obd.c','-o',OUT/'obd-response'])
     run([OUT/'obd-response'])

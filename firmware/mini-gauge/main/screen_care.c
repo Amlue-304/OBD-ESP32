@@ -47,6 +47,18 @@ static void apply_shift(int x,int y)
     if(active)lv_obj_invalidate(active);
     offset_x=x;offset_y=y;
 }
+/* A screen takes the current offset as it loads, so its first frame is
+ * already in place: adopting it later in the poll moved a freshly opened
+ * page by two pixels and repainted it mid-animation. */
+static void screen_loading(lv_event_t *event)
+{
+    lv_obj_t *screen=lv_event_get_param(event);
+    if(!screen||screen==active)return;
+    position_screen(active,0,0);
+    active=screen;
+    position_screen(active,offset_x,offset_y);
+    last_input=last_content=now_ms();
+}
 static void load_config(void)
 {
 #ifdef ESP_PLATFORM
@@ -168,6 +180,7 @@ void screen_care_init(lv_display_t *d,lv_indev_t *input,screen_care_io io)
         lv_obj_set_style_bg_opa(lv_display_get_layer_bottom(d),LV_OPA_COVER,0);
         active=lv_display_get_screen_active(d);
         timer=lv_timer_create(poll,500,NULL);
+        lv_display_add_event_cb(d,screen_loading,LV_EVENT_SCREEN_LOAD_START,NULL);
     }
     if(input&&touch!=input){
         touch=input;original_read=lv_indev_get_read_cb(input);

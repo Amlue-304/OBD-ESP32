@@ -74,7 +74,12 @@ int main(void)
     /* Real content renews inactivity; decorative pixel moves do not. */
     tick(120000);screen_care_note_content();tick(179999);assert(!asleep);tick(1);assert(asleep);
     assert(screen_care_wake());
-    lv_obj_t *car=lv_obj_create(NULL);screen_care_register_driving(car);lv_screen_load(car);poll(NULL);
+    lv_obj_t *car=lv_obj_create(NULL);screen_care_register_driving(car);
+    /* A page takes the current shift as it loads, before its first frame. */
+    if(!offset_x&&!offset_y)apply_shift(2,0);
+    lv_screen_load(car);assert(active==car&&lv_obj_get_x(car)==offset_x&&lv_obj_get_y(car)==offset_y);
+    assert(lv_obj_get_x(home)==0&&lv_obj_get_y(home)==0);
+    int lx=offset_x,ly=offset_y;poll(NULL);assert(offset_x==lx&&offset_y==ly&&lv_obj_get_x(car)==lx);
     tick(300000);assert(!asleep&&panel_awake);
     screen_care_config cfg=config;cfg.driving_always_on=false;assert(screen_care_set_config(cfg));
     tick(179999);assert(!asleep);tick(1);assert(asleep);
