@@ -34,6 +34,7 @@ struct FuelView: View {
         Double(text.replacingOccurrences(of: ",", with: "."))
     }
     private func syncRound() {
+        round.syncFuelLog()
         openMap()
     }
     private func readRound() {
@@ -132,7 +133,7 @@ struct FuelView: View {
                         .buttonStyle(.bordered)
                         .tint(MonitorPalette.accent)
                     }
-                    Text(round.fuelSyncStatus)
+                    Text(round.fuelSyncStatus + " · " + round.fuelLogStatus)
                         .font(.footnote).foregroundStyle(.secondary)
 
                     if let consumption = profile?.consumptionLitersPer100Km {
@@ -145,6 +146,8 @@ struct FuelView: View {
                         .background(MonitorPalette.surface, in: RoundedRectangle(cornerRadius: 16))
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(MonitorPalette.border, lineWidth: 1))
                     }
+
+                    autoCard
 
                     HStack {
                         MonitorConnectionBadge(connection: connection)
@@ -166,6 +169,57 @@ struct FuelView: View {
             capacityText = profile?.tankLiters.map { String($0) } ?? ""
         }
         .sheet(isPresented: $showingNewVehicle) { newVehicleSheet }
+    }
+
+    /// Figures the display logs by itself; the tank capacity is the one input.
+    @ViewBuilder private var autoCard: some View {
+        if let profile {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("自动记录").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(String(format: "%d 次行程 · %.0f km", profile.runs?.count ?? 0, profile.trackedKm))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                if profile.tankLiters == nil {
+                    NavigationLink { settingsPage } label: {
+                        Label("填写一次油箱容积，即可自动估算加油量、油耗和续航", systemImage: "gauge.with.needle")
+                            .font(.footnote)
+                    }
+                } else if let auto = profile.autoConsumption {
+                    HStack {
+                        Text("自动油耗").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(String(format: "%.1f L/100 km", auto.litersPer100Km)).monospacedDigit()
+                    }
+                    if let raw = connection.rawFuelPercent, let range = profile.autoRangeKm(rawPercent: raw) {
+                        HStack {
+                            Text("续航").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "约 %.0f km", range)).monospacedDigit()
+                        }
+                    }
+                    Text(String(format: "按最近 %.0f km 的油位下降计算", auto.km))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("油耗需要约 50 km 的连续行程记录").font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(Array(profile.autoRefuels.suffix(3).reversed())) { refuel in
+                    HStack {
+                        Image(systemName: "fuelpump").foregroundStyle(MonitorPalette.accent)
+                        Text(refuel.date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "加油")
+                        Spacer()
+                        Text(refuel.liters.map { String(format: "≈ %.0f L", $0) } ??
+                             String(format: "%.0f%% → %.0f%%", refuel.beforePercent, refuel.afterPercent))
+                            .monospacedDigit()
+                    }
+                    .font(.footnote)
+                }
+            }
+            .padding(16)
+            .background(MonitorPalette.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(MonitorPalette.border, lineWidth: 1))
+        }
     }
 
     private var refuelPage: some View {
@@ -199,7 +253,7 @@ struct FuelView: View {
                     TextField("手动输入 OBD 原值 %", text: $manualRawText).keyboardType(.decimalPad)
                 }
             } footer: {
-                Text("先在圆盘仪表页连接 CX，等油量出现；再在圆盘「设置 › 蓝牙」连接手机，5 分钟内读取上次读数。没有读数也可保存加油量和里程。")
+                Text("圆盘会自动记录加油，这里的手动记录是可选的，用于校正。先在圆盘仪表页连接 CX，等油量出现；再在圆盘「设置 › 蓝牙」连接手机，5 分钟内读取上次读数。没有读数也可保存加油量和里程。")
             }
             if !message.isEmpty {
                 Section { Text(message).foregroundStyle(.mint) }
@@ -247,8 +301,9 @@ struct FuelView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("圆盘") {
-                Button("同步当前车辆设置") { syncRound() }
+                Button("同步当前车辆设置与行程") { syncRound() }
                 Text(round.fuelSyncStatus).font(.footnote).foregroundStyle(.secondary)
+                Text(round.fuelLogStatus).font(.footnote).foregroundStyle(.secondary)
             }
             if !message.isEmpty {
                 Section { Text(message).foregroundStyle(.mint) }

@@ -13,7 +13,7 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
     private static let expectedVersion = Data([0x4d, 0x4d, 2, 20])
     private static let rememberedPeripheralKey = "OBDMonitor.lastMapPeripheral"
 
-    private enum Operation { case clock, fuelSettings, fuelSampleRequest, fuelSampleRead }
+    private enum Operation { case clock, fuelSettings, fuelSampleRequest, fuelSampleRead, fuelLogRequest, fuelLogRead }
 
     @Published var status = "等待圆盘连接"
     @Published private(set) var ready = false
@@ -23,6 +23,12 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
     @Published private(set) var fuelReadStatus = "尚未读取圆盘油量"
     @Published private(set) var fuelReadActive = false
     @Published private(set) var fuelSample: FuelSensorSnapshot?
+    @Published private(set) var fuelLogStatus = "连接圆盘后自动同步行程"
+
+    /// Next display run to fetch, and where each page read goes (set by the app root).
+    var fuelLogCursor: () -> UInt32 = { 1 }
+    /// Returns true while the display holds more runs to fetch.
+    var onFuelLogPage: (FuelLogPage) -> Bool = { _ in false }
 
     private var desiredFuelPacket: Data?
     private var sentFuelPacket: Data?
@@ -30,6 +36,11 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
     private var inFlightFuelPacket: Data?
     private var fuelReadRequested = false
     private var fuelReadPending = false
+    private var fuelLogWanted = false
+    private var fuelLogPending = false
+    private var fuelLogUnsupported = false
+    private var fuelLogFetched = 0
+    private var nextFuelLogSyncUptime: TimeInterval = 0
     private var nextClockSyncUptime: TimeInterval = 0
 
     private var central: CBCentralManager?
@@ -63,6 +74,13 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
         fuelReadRequested = true
         fuelReadPending = false
         fuelReadStatus = ready ? "正在读取圆盘上次油量" : "连接圆盘后读取仪表页缓存"
+        sendNext()
+    }
+
+    /// Fetch new engine runs from the display now (also done on connect and every 10 minutes).
+    func syncFuelLog() {
+        guard !fuelLogUnsupported else { return }
+        fuelLogWanted = true
         sendNext()
     }
 
@@ -158,6 +176,7 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
         window.clear()
         connecting = false
         fuelReadRequested = false; fuelReadPending = false; fuelReadActive = false
+        fuelLogWanted = false; fuelLogPending = false
         wantsLink = false; scanRequested = false; ready = false; waitingForWrite = false; operation = nil
         nextClockSyncUptime = 0
         central?.stopScan()
@@ -289,7 +308,9 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
             }
             linkReady(); return
         }
-        guard characteristic === commandCharacteristic, operation == .fuelSampleRead else { return }
+        guard characteristic === commandCharacteristic else { return }
+        if operation == .fuelLogRead { finishFuelLogRead(error == nil ? characteristic.value : nil); return }
+        guard operation == .fuelSampleRead else { return }
         finishOperation()
         fuelReadPending = false
         if error == nil, let bytes = characteristic.value, let sample = FuelRoundSample.decode(bytes, at: Date()) {
@@ -319,7 +340,10 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
         case .fuelSampleRequest:
             if error == nil { fuelReadPending = true }
             else { fuelReadStatus = "圆盘不支持油量读取，请更新固件" }
-        case .fuelSampleRead:
+        case .fuelLogRequest:
+            if error == nil { fuelLogPending = true }
+            else { fuelLogWanted = false; fuelLogUnsupported = true; fuelLogStatus = "圆盘固件不支持行程记录，请更新固件" }
+        case .fuelSampleRead, .fuelLogRead:
             break
         }
         sendNext()
@@ -331,7 +355,29 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
         if let peripheral { UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.rememberedPeripheralKey) }
         nextClockSyncUptime = 0
         sentFuelPacket = nil; failedFuelPacket = nil; inFlightFuelPacket = nil
+        // Each link checks again: the display may have been updated since.
+        fuelLogPending = false; fuelLogFetched = 0; fuelLogUnsupported = false
+        fuelLogWanted = true; fuelLogStatus = "正在同步行程记录"
         status = "圆盘已连接"
+        sendNext()
+    }
+
+    private func finishFuelLogRead(_ value: Data?) {
+        finishOperation()
+        fuelLogPending = false
+        guard let value, let page = FuelLogWire.decode(value) else {
+            // Older firmware ignores the request and rejects the read.
+            fuelLogWanted = false; fuelLogUnsupported = true
+            fuelLogStatus = "圆盘固件不支持行程记录，请更新固件"
+            sendNext(); return
+        }
+        if page.record != nil { fuelLogFetched += 1 }
+        fuelLogWanted = onFuelLogPage(page)
+        if !fuelLogWanted {
+            nextFuelLogSyncUptime = ProcessInfo.processInfo.systemUptime + 600
+            let driving = page.runOpen ? " · 当前行程记录中" : ""
+            fuelLogStatus = (fuelLogFetched > 0 ? "已同步 \(fuelLogFetched) 条新行程" : "行程记录已是最新") + driving
+        } else { fuelLogStatus = "正在同步行程记录（\(fuelLogFetched)）" }
         sendNext()
     }
 
@@ -371,6 +417,11 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
             frame = Data([82, 10]); operation = .fuelSampleRequest
         } else if let desiredFuelPacket, desiredFuelPacket != sentFuelPacket, desiredFuelPacket != failedFuelPacket {
             frame = desiredFuelPacket; inFlightFuelPacket = desiredFuelPacket; operation = .fuelSettings
+        } else if fuelLogPending {
+            operation = .fuelLogRead
+        } else if fuelLogWanted || (!fuelLogUnsupported && uptime >= nextFuelLogSyncUptime && nextFuelLogSyncUptime > 0) {
+            fuelLogWanted = true
+            frame = FuelLogWire.request(from: fuelLogCursor()); operation = .fuelLogRequest
         }
         guard let op = operation else {
             // Idle: wake for the next clock sync.
@@ -380,7 +431,8 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
                 self.sendNext()
             }
             scheduledSend = task
-            DispatchQueue.main.asyncAfter(deadline: .now() + min(60, max(1, nextClockSyncUptime - uptime)), execute: task)
+            let wake = min(nextClockSyncUptime, nextFuelLogSyncUptime > 0 ? nextFuelLogSyncUptime : .infinity)
+            DispatchQueue.main.asyncAfter(deadline: .now() + min(60, max(1, wake - uptime)), execute: task)
             return
         }
         if let frame, frame.count > peripheral.maximumWriteValueLength(for: .withResponse) {
@@ -397,7 +449,7 @@ final class RoundCompanion: NSObject, ObservableObject, CBCentralManagerDelegate
         }
         writeTimeout?.cancel(); writeTimeout = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.05, execute: task)
-        if op == .fuelSampleRead { peripheral.readValue(for: command) }
+        if op == .fuelSampleRead || op == .fuelLogRead { peripheral.readValue(for: command) }
         else if let frame { peripheral.writeValue(frame, for: command, type: .withResponse) }
     }
 }

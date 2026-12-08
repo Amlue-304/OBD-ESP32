@@ -34,6 +34,9 @@ struct FuelVehicleProfile: Codable, Identifiable, Equatable {
     var fullSensorPercent: Double?
     var pendingBefore: FuelSensorSnapshot?
     var fills: [FuelFillRecord] = []
+    /// Engine runs logged by the round display, oldest first. Optional so
+    /// profiles saved before the automatic log still decode.
+    var runs: [FuelRunRecord]?
 
     var calibrationAnchors: [(sensor: Double, fuel: Double)] {
         guard calibrationEnabled, let full = fullSensorPercent, full > 0 else { return [] }
@@ -127,6 +130,26 @@ struct FuelVehicleProfile: Codable, Identifiable, Equatable {
 struct FuelGarage: Codable, Equatable {
     var profiles: [FuelVehicleProfile]
     var selectedID: UUID
+    /// Next display run number to fetch (the display numbers runs from 1).
+    var displayRunCursor: UInt32?
+
+    /// Store one page read from the display. Returns true while more remain.
+    @discardableResult mutating func ingest(_ page: FuelLogPage) -> Bool {
+        let cursor = displayRunCursor ?? 1
+        if page.nextSeq < cursor {
+            // The display's log restarted (erased or replaced): fetch from its start.
+            displayRunCursor = 1
+            return page.stored > 0
+        }
+        guard let run = page.record else {
+            displayRunCursor = page.nextSeq
+            return false
+        }
+        guard run.seq >= cursor else { return false }
+        updateActive { $0.ingest(run) }
+        displayRunCursor = run.seq &+ 1
+        return displayRunCursor! < page.nextSeq
+    }
 
     init() {
         let vehicle = FuelVehicleProfile(name: "当前车辆", tankLiters: nil)
@@ -198,5 +221,142 @@ struct FuelGarage: Codable, Equatable {
 
     func save(to defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.storageKey) }
+    }
+}
+
+// MARK: Automatic run log (round display firmware, fuel_tracker.h)
+
+struct FuelRunRecord: Codable, Equatable, Identifiable {
+    static let hasStart: UInt8 = 1, hasEnd: UInt8 = 2, hasPrior: UInt8 = 4
+    static let refuel: UInt8 = 8, rise: UInt8 = 16, recovered: UInt8 = 32
+
+    let seq: UInt32
+    let startDate: Date?
+    let distanceMeters: UInt32
+    /// Uncalibrated speed-density estimate from the display (nominal 2.0 L engine).
+    let modelMilliliters: UInt32
+    let runSeconds: UInt32
+    let modelSeconds: UInt32
+    /// Raw PID 2F bytes (0–255).
+    let levelStart: UInt8, levelEnd: UInt8, levelMin: UInt8, levelMax: UInt8, priorLevel: UInt8
+    let flags: UInt8
+
+    var id: UInt32 { seq }
+    func has(_ flag: UInt8) -> Bool { flags & flag != 0 }
+    static func percent(_ raw: UInt8) -> Double { Double(raw) * 100 / 255 }
+
+    /// Raw levels before and after fuel was added during or just before this run.
+    var refuelLevels: (before: UInt8, after: UInt8)? {
+        if has(Self.refuel), has(Self.hasPrior), has(Self.hasStart) { return (priorLevel, levelStart) }
+        if has(Self.rise), has(Self.hasStart) { return (levelMin, levelMax) }
+        return nil
+    }
+}
+
+struct FuelLogPage: Equatable {
+    let nextSeq: UInt32
+    let stored: Int
+    let runOpen: Bool
+    let record: FuelRunRecord?
+}
+
+enum FuelLogWire {
+    static let packetBytes = 40
+
+    static func request(from seq: UInt32) -> Data {
+        Data([82, 11, 1] + (0..<4).map { UInt8(truncatingIfNeeded: seq >> ($0 * 8)) })
+    }
+
+    /// The display stamps runs in local time; `zone` turns that back into a Date.
+    static func decode(_ data: Data, zone: TimeZone = .current) -> FuelLogPage? {
+        let b = [UInt8](data)
+        guard b.count == packetBytes, b[0] == 82, b[1] == 11, b[2] == 1, b[3] <= 1 else { return nil }
+        func u32(_ i: Int) -> UInt32 { (0..<4).reduce(UInt32(0)) { $0 | UInt32(b[i + $1]) << ($1 * 8) } }
+        var record: FuelRunRecord?
+        if b[3] == 1 {
+            let local = u32(14)
+            let date = local == 0 ? nil : {
+                let approx = Date(timeIntervalSince1970: TimeInterval(local))
+                return approx.addingTimeInterval(-TimeInterval(zone.secondsFromGMT(for: approx)))
+            }()
+            record = FuelRunRecord(seq: u32(10), startDate: date, distanceMeters: u32(18),
+                                   modelMilliliters: u32(22), runSeconds: u32(26), modelSeconds: u32(30),
+                                   levelStart: b[34], levelEnd: b[35], levelMin: b[36], levelMax: b[37],
+                                   priorLevel: b[38], flags: b[39])
+            guard record!.seq > 0, record!.seq < u32(4) else { return nil }
+        }
+        return FuelLogPage(nextSeq: u32(4), stored: Int(b[8]), runOpen: b[9] == 1, record: record)
+    }
+}
+
+struct FuelAutoRefuel: Identifiable, Equatable {
+    let id: UInt32
+    let date: Date?
+    let beforePercent: Double
+    let afterPercent: Double
+    /// Needs the tank capacity, the one value a user enters once.
+    let liters: Double?
+}
+
+struct FuelAutoConsumption: Equatable {
+    let litersPer100Km: Double
+    let km: Double
+    /// Level-based litres per model litre: the display model's scale for this car.
+    let modelScale: Double?
+}
+
+extension FuelVehicleProfile {
+    static let runHistoryLimit = 500
+
+    mutating func ingest(_ run: FuelRunRecord) {
+        var list = runs ?? []
+        guard !list.contains(run) else { return }
+        list.append(run)
+        if list.count > Self.runHistoryLimit { list.removeFirst(list.count - Self.runHistoryLimit) }
+        runs = list
+    }
+
+    var trackedKm: Double { Double((runs ?? []).reduce(UInt64(0)) { $0 + UInt64($1.distanceMeters) }) / 1000 }
+
+    private func shownPercent(_ raw: UInt8) -> Double { displayedPercent(for: FuelRunRecord.percent(raw)) }
+
+    var autoRefuels: [FuelAutoRefuel] {
+        (runs ?? []).compactMap { run in
+            guard let levels = run.refuelLevels else { return nil }
+            let before = shownPercent(levels.before), after = shownPercent(levels.after)
+            return FuelAutoRefuel(id: run.seq, date: run.startDate, beforePercent: before, afterPercent: after,
+                                  liters: tankLiters.map { $0 * (after - before) / 100 })
+        }
+    }
+
+    /// Fuel used from the level drop between consecutive runs' final steady
+    /// readings, over the latest ~500 km. The whole run's distance counts,
+    /// since the previous run ended at the level this one starts from.
+    var autoConsumption: FuelAutoConsumption? {
+        guard let tank = tankLiters, tank > 0, let list = runs, list.count >= 2 else { return nil }
+        var liters = 0.0, km = 0.0, modelLiters = 0.0, modelLevelLiters = 0.0
+        for (previous, run) in zip(list, list.dropFirst()).reversed() {
+            guard run.seq == previous.seq &+ 1, previous.has(FuelRunRecord.hasEnd), run.has(FuelRunRecord.hasEnd),
+                  run.refuelLevels == nil else { continue }
+            let used = tank * (shownPercent(previous.levelEnd) - shownPercent(run.levelEnd)) / 100
+            // A small top-up below the refuel threshold reads as negative use.
+            guard used > -0.5 else { continue }
+            liters += used
+            km += Double(run.distanceMeters) / 1000
+            if run.runSeconds > 0, Double(run.modelSeconds) >= 0.8 * Double(run.runSeconds) {
+                modelLiters += Double(run.modelMilliliters) / 1000
+                modelLevelLiters += used
+            }
+            if km >= 500 { break }
+        }
+        guard km >= 50, liters >= 2 else { return nil }
+        return FuelAutoConsumption(litersPer100Km: liters * 100 / km, km: km,
+                                   modelScale: modelLiters >= 2 ? modelLevelLiters / modelLiters : nil)
+    }
+
+    func autoRangeKm(rawPercent: Double) -> Double? {
+        guard let tank = tankLiters, let rate = autoConsumption?.litersPer100Km, rate > 0, rawPercent.isFinite
+        else { return nil }
+        return tank * displayedPercent(for: rawPercent) / 100 / rate * 100
     }
 }
