@@ -1,5 +1,7 @@
 # 本机 OBD 工程盘点（2026-12-11）
 
+> 2026-12-11 清理后：只保留 `esp32-obd`（主仓库）和 worktree `esp32-obd-integrate`（`integrate/unified`）。下表的 `obd-dashboard`、`esp32-obd-accel-timer`、`esp32-obd-maze-game` 已删除；旧分支在 `refs/legacy-archive/*`，完整历史在 `records/obd-dashboard-history.bundle`。
+
 扫描范围：`/Users/mu/Documents/Projects`。与 OBD 相关的只有下面这些，其余目录（learning-site、neu、home-ai-gateway、resale-valuation）无关。
 
 | 路径 | 性质 | 分支 / 状态 | 说明 |

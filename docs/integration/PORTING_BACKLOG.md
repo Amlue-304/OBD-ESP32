@@ -1,7 +1,7 @@
 # 待移植清单（legacy = 私有 obd-dashboard）
 
 legacy 与本仓库没有共同历史，需手工移植。查看差异：
-`git diff legacy/main...legacy/<分支>`（remote `legacy` 已 fetch）。
+`git diff refs/legacy-archive/main...refs/legacy-archive/<分支>`（旧仓库已删除，分支永久保存在 `refs/legacy-archive/*`；remote `legacy` 已移除）。
 
 | 优先级 | legacy 分支 | 内容 | 规模 |
 |---|---|---|---|
