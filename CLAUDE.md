@@ -1,14 +1,15 @@
-# CLAUDE.md — esp32-obd-unified
+# CLAUDE.md — esp32-obd（整合分支 integrate/unified）
 
-本仓库是 ESP32 OBD 圆屏仪表的**整合主干**（2026-12-11 建立），以后在 Claude 中继续开发都从这里开始。
+本仓库 `/Users/mu/Documents/Projects/esp32-obd` 的 `integrate/unified` 分支是 ESP32 OBD 圆屏仪表的**整合主干**（2026-12-11 建立），以后在 Claude 中继续开发都从这里开始。
+整合工作最初在临时副本 `esp32-obd-unified` 中完成，2026-12-11 已合并回本仓库（分支 `integrate/unified`、`port/engine-data`、`port/fault-codes`），该副本文件夹已删除。
 用中文和用户沟通。
 
 ## 仓库来源
-- 基于 `Projects/esp32-obd`（GitHub `Amlue-304/OBD-ESP32`）的 `main`，并已合并本地分支
+- 基于本仓库（GitHub `Amlue-304/OBD-ESP32`）的 `main`，并已合并本地分支
   `fuel-auto-log-p0`（油耗自动记录）和 `maze-game`（倾斜迷宫）。当前分支：`integrate/unified`。
 - remote `legacy` 指向私有旧仓库 `Projects/obd-dashboard/repository`（GitHub `Amlue-304/obd-dashboard`），
   里面还有未移植的功能分支，清单见 `docs/integration/PORTING_BACKLOG.md`。
-- 原始工程（`esp32-obd`、`esp32-obd-accel-timer`、`esp32-obd-maze-game`、`obd-dashboard/*`）**不要修改或删除**。
+- 其他原始工程（`esp32-obd-accel-timer`、`esp32-obd-maze-game`、`obd-dashboard/*`）**不要修改或删除**。
 
 ## 技术栈
 - 固件：ESP-IDF 5.5 + LVGL 9.5，Bluedroid BLE（NimBLE 关闭），目标板 Waveshare ESP32-S3 Touch AMOLED 1.75C（466×466）。

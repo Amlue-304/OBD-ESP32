@@ -8,6 +8,7 @@
 | `esp32-obd-accel-timer/` | `esp32-obd` 的 worktree | 分支 `main` | 加速计时功能已合入 main，只是 main 的检出。 |
 | `esp32-obd-maze-game/` | `esp32-obd` 的 worktree | 分支 `maze-game`（比 main 多 2 个提交） | 停车时倾斜迷宫小游戏。已合入整合分支。 |
 | `obd-dashboard/repository/` | Git 仓库，remote `Amlue-304/obd-dashboard`（私有） | 检出 `codex/car-usb-power`；201 个提交，约 60 个分支 | 10-11 月的完整开发历史，包括地图导航、多台车实测记录、iPhone 安装记录。 |
+| `esp32-obd-unified/` | （已删除）`esp32-obd` 的临时整合副本 | 分支 `integrate/unified` | 2026-12-11 合并回 `esp32-obd` 后删除；整合主干现为 `esp32-obd` 的 `integrate/unified` 分支。 |
 | `obd-dashboard/*-worktree/`（26 个） | `obd-dashboard` 的 worktree | 各 `codex/*` 功能分支 | 大部分已合入 legacy main；未合入的见 PORTING_BACKLOG.md。 |
 
 ## 两个仓库的关系
