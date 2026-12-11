@@ -173,18 +173,19 @@ def lit_headlamp(sprite: Image.Image):
             d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5
             px = None
             if d <= r and under[3]:
+                # Brighten the lamp but keep its own pixels, so the ring, lens and
+                # projector keep their shapes: dark outline untouched.
                 lum = sum(under[:3]) / 3
-                inner = d <= r - 2.2 * k
                 if lum > 150:
-                    px = (255, 255, 248, 255)          # LED ring
-                elif inner and lum > 60:
-                    px = (255, 242, 206, 255)          # lit lens
-                elif inner:
-                    px = (226, 214, 180, 255)          # projector picks up the light
+                    px = (255, 255, 250, 255)              # LED ring
+                elif lum > 40:
+                    px = (*blend(under[:3], (255, 244, 214), 150), 255)
             else:
                 # Beam: a wedge forward of the lamp, fading away from the car.
                 beam = None
-                if x < cx - r * 0.6 and not under[3]:
+                front = next((fx for fx in range(sprite.width) if 0 <= y < sprite.height
+                              and sprite.getpixel((fx, y))[3]), sprite.width)
+                if x < min(cx - r * 0.6, front - 3 * k) and not under[3]:
                     spread = r * 0.55 + (cx - x) * 0.28
                     if abs(y + 0.5 - (cy + (cx - x) * 0.10)) <= spread:
                         reach = (cx - x) / (cx - x0)
@@ -193,14 +194,13 @@ def lit_headlamp(sprite: Image.Image):
                         if edge > 0.7:
                             beam = beam * 2 // 3
                 halo = None
-                if r < d <= r + 5 * k:
-                    halo = 110 if d <= r + 1.6 * k else 64 if d <= r + 3.2 * k else 30
+                if r + 1.5 * k < d <= r + 4.5 * k:
+                    halo = 34 if d <= r + 3 * k else 18     # faint, apart from the lamp
                 a = max(beam or 0, halo or 0)
-                if a:
-                    if under[3]:
-                        px = (*blend(under[:3], WARM, a), 255)
-                    else:
-                        px = (*WARM, a)
+                # Glow only in the air around the car: the lamp housing and body keep
+                # their outline, so the lamp keeps its shape.
+                if a and not under[3]:
+                    px = (*WARM, a)
             if px:
                 out.putpixel((x - x0, y - y0), px)
     return out, (x0, y0)
