@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw the pixel home backgrounds (original pixel art) and encode them for LVGL.
 
-Three scenes, each a stack of horizontally tiling layers that pixel_home.c scrolls
-at different speeds (parallax): night city, mountain road at dusk, minimal stars.
+Two scenes, each a stack of horizontally tiling layers that pixel_home.c scrolls
+at different speeds (parallax): a city highway at night and a snowy country road.
 The sky gradient itself is an LVGL style, so it costs no flash.
 
     python3 tools/generate_pixel_backgrounds.py [--preview DIR]
@@ -120,52 +120,101 @@ def streetlight(w=60, h=200):
     return img.crop(img.getbbox())
 
 
-# ---------------------------------------------------------- mountain dusk --
-def mountains(w, h, colour, seed, peaks, rough, snow=None):
-    img, rnd = canvas(w, h), random.Random(seed)
+# --------------------------------------------------------- city highway --
+def highway(w=96):
+    """Highway deck: dark asphalt, solid white edge lines along both shoulders."""
+    img = road(w, (26, 28, 36), (38, 40, 50))
     d = ImageDraw.Draw(img)
-    cols, rows = w // PX, h // PX
-    pts = [(i * cols / peaks, rnd.uniform(0.15, 0.6) * rows) for i in range(peaks)]
-    pts.append((cols, pts[0][1]))                                        # seamless tile
-    for x in range(cols):
-        i = min(int(x / (cols / peaks)), peaks - 1)
-        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
-        t = (x - x0) / (x1 - x0)
-        tri = 1 - abs(2 * t - 1)                                         # peak halfway between points
-        top = int(min(y0, y1) + (max(y0, y1) - min(y0, y1)) * (1 - tri) * 0.5 - tri * rows * 0.25
-                  + rnd.randint(-rough, rough))
-        top = max(1, min(rows - 2, top))
-        block(d, x, top, 1, rows - top, colour + (255,))
-        block(d, x, top, 1, 1, tuple(min(255, v + 22) for v in colour) + (255,))
-        if snow and top < rows * 0.35:
-            block(d, x, top, 1, 2, snow + (255,))
+    cols = w // PX
+    block(d, 0, 0, cols, 3, (58, 60, 70, 255))                         # shoulder by the barrier
+    block(d, 0, 3, cols, 1, (232, 234, 240, 255))                      # solid edge line
+    block(d, 0, 74, cols, 1, (232, 234, 240, 255))                     # near edge line
+    block(d, 0, 75, cols, ROAD_H // PX - 75, (40, 42, 52, 255))        # near shoulder
     return img
 
 
-def sun(r=22):
-    img = canvas(r * 2 + 24, r * 2 + 24)
-    d = ImageDraw.Draw(img)
-    c = (r + 12) // PX
-    rr = r // PX
-    for band, col in ((rr + 5, (255, 170, 110, 40)), (rr + 3, (255, 170, 110, 80)), (rr, (255, 220, 150, 255))):
-        for y in range(-band, band + 1):
-            for x in range(-band, band + 1):
-                if x * x + y * y <= band * band:
-                    block(d, c + x, c + y, 1, 1, col)
-    for y in (2, 5, 8):                                                  # retro stripes across the lower half
-        block(d, c - rr, c + y, rr * 2 + 1, 1, (255, 150, 110, 255))
-    return img
-
-
-def guardrail(w=96, h=26):
+def barrier(w=64, h=22):
+    """Concrete median barrier with amber reflectors; it scrolls past."""
     img = canvas(w, h)
     d = ImageDraw.Draw(img)
     cols, rows = w // PX, h // PX
+    block(d, 0, 0, cols, rows, (128, 132, 144, 255))
+    block(d, 0, 0, cols, 1, (176, 180, 192, 255))                      # lit top edge
+    block(d, 0, rows - 2, cols, 2, (88, 92, 104, 255))                 # wider foot
     for x in range(0, cols, 16):
-        block(d, x + 2, 3, 2, rows - 3, (70, 62, 76, 255))               # posts
-    block(d, 0, 3, cols, 3, (176, 170, 180, 255))                        # rail
-    block(d, 0, 3, cols, 1, (226, 220, 228, 255))
-    block(d, 0, 6, cols, 1, (96, 88, 104, 255))
+        block(d, x, 0, 1, rows, (100, 104, 116, 255))                  # joints between segments
+        block(d, x + 8, 4, 2, 2, (255, 176, 40, 255))                  # reflector
+    return img
+
+
+# ------------------------------------------------------ snowy country road --
+def snow_road(w=96):
+    """Country road after snowfall: packed snow on the shoulders, grey wet asphalt,
+    a double yellow centre line just visible through the slush."""
+    img, rnd = canvas(w, ROAD_H), random.Random(23)
+    d = ImageDraw.Draw(img)
+    cols, rows = w // PX, ROAD_H // PX
+    block(d, 0, 0, cols, rows, (58, 64, 78, 255))                      # asphalt
+    for _ in range(cols * rows // 16):                                  # slush patches
+        block(d, rnd.randrange(cols), rnd.randrange(6, 72), rnd.randint(1, 3), 1, (104, 112, 128, 255))
+    block(d, 0, 0, cols, 6, (226, 234, 246, 255))                      # snow bank by the far edge
+    for x in range(cols):                                              # its ragged lower rim
+        n = rnd.choice((0, 1, 1, 2))
+        if n:
+            block(d, x, 6, 1, n, (196, 206, 224, 255))
+    block(d, 0, 36, cols, 1, (232, 186, 60, 255))                      # double yellow centre line
+    block(d, 0, 38, cols, 1, (232, 186, 60, 255))
+    block(d, 0, 72, cols, rows - 72, (214, 224, 240, 255))             # snowy near shoulder
+    for x in range(cols):
+        block(d, x, 71, 1, rnd.choice((1, 1, 2)), (188, 198, 218, 255))
+    for _ in range(cols * 2):                                          # sparkle in the snow
+        block(d, rnd.randrange(cols), rnd.choice((rnd.randrange(0, 6), rnd.randrange(73, rows))), 1, 1,
+              (255, 255, 255, 255))
+    return img
+
+
+def ruts(w=160, colour=(52, 56, 68)):
+    """Tyre tracks pressed into the slush, broken into streaks so they show the motion."""
+    img, rnd = canvas(w, PX * 2), random.Random(31)
+    d = ImageDraw.Draw(img)
+    x = 0
+    while x < w // PX:
+        n = rnd.randint(6, 16)
+        block(d, x, rnd.randint(0, 1), n, 1, colour + (255,))
+        x += n + rnd.randint(3, 8)
+    return img
+
+
+def pines(w=256, h=150, seed=17):
+    """Snow-laden pine forest along the horizon."""
+    img, rnd = canvas(w, h), random.Random(seed)
+    d = ImageDraw.Draw(img)
+    cols, rows = w // PX, h // PX
+    x = 0
+    while x < cols - 4:
+        tall = rnd.randint(rows * 2 // 5, rows - 2)
+        half = max(3, tall // 4)
+        dark = rnd.choice(((22, 44, 52), (18, 36, 46), (26, 52, 58)))
+        for y in range(tall):                                          # stepped triangle
+            width = 1 + (y * half) // tall + (y % 5 == 4)
+            top = rows - tall + y
+            block(d, x + half - width, top, width * 2 + 1, 1, dark + (255,))
+            if y % 6 == 5 or y == 0:                                   # snow resting on each tier
+                block(d, x + half - width, top, width, 1, (206, 218, 236, 255))
+        block(d, x + half, rows - 2, 1, 2, (40, 30, 28, 255))           # trunk
+        x += half * 2 + rnd.randint(0, 3)
+    return img
+
+
+def delineator(h=46):
+    """Roadside marker post: white with a red reflector band, capped with snow."""
+    img = canvas(10, h)
+    d = ImageDraw.Draw(img)
+    rows = h // PX
+    block(d, 1, 2, 3, rows - 2, (236, 238, 244, 255))
+    block(d, 1, 5, 3, 3, (220, 40, 40, 255))
+    block(d, 0, 1, 5, 2, (250, 252, 255, 255))                           # snow cap
+    block(d, 4, 2, 1, rows - 2, (150, 156, 170, 255))                    # shaded side
     return img
 
 
@@ -198,36 +247,27 @@ def scenes():
     the small copies redraw; speed 0 with a period is a fixed object, centred.
     Fast layers are kept thin: the redraw per frame stays small on the device."""
     return {
-        "CITY": {
+        "HIGHWAY": {
             "sky": (0x04060f, 0x231a46),
             "layers": [
                 ("stars", stars(240, 150, 46, 3), 10, 0, 0),
                 ("skyline", skyline(), ROAD_TOP - 176, 6, 0),
-                ("road", road(96, (24, 26, 34), (36, 38, 48)), ROAD_TOP, 0, 0),
-                ("lane_far", lane((150, 154, 166)), ROAD_TOP + 8, 190, 0),
-                ("lane_near", lane((210, 214, 222)), ROAD_TOP + 68, 190, 0),
                 ("light", streetlight(), ROAD_TOP - 200, 190, 240),
+                ("road", highway(), ROAD_TOP, 0, 0),
+                ("barrier", barrier(), ROAD_TOP - 22, 190, 0),
+                ("lane_mid", lane((214, 218, 228), (24, 16)), ROAD_TOP + 76, 190, 0),
+                ("lane_near", lane((214, 218, 228), (24, 16)), ROAD_TOP + 112, 190, 0),
             ],
         },
-        "DUSK": {
-            "sky": (0x2b1a4a, 0xf2915a),
+        "SNOW": {
+            "sky": (0x010309, 0x1a2a48),
             "layers": [
-                ("sun", sun(), 58, 0, 1),
-                ("far_hills", mountains(300, 180, (120, 72, 120), 5, 4, 1, snow=(240, 200, 210)), ROAD_TOP - 180, 4, 0),
-                ("near_hills", mountains(240, 110, (66, 40, 76), 9, 5, 1), ROAD_TOP - 110, 14, 0),
-                ("road", road(96, (40, 34, 46), (54, 46, 60)), ROAD_TOP, 0, 0),
-                ("guardrail", guardrail(), ROAD_TOP - 18, 190, 0),
-                ("lane_far", lane((210, 168, 70)), ROAD_TOP + 8, 190, 0),
-                ("lane_near", lane((250, 200, 80)), ROAD_TOP + 68, 190, 0),
-            ],
-        },
-        "STARS": {
-            "sky": (0x010309, 0x0b1630),
-            "layers": [
-                ("stars", stars(240, 280, 110, 7), 6, 0, 0),
-                ("road", road(96, (14, 18, 28), (22, 28, 40)), ROAD_TOP, 0, 0),
-                ("lane_far", lane((90, 112, 150), (10, 14)), ROAD_TOP + 8, 190, 0),
-                ("lane_near", lane((120, 150, 200), (10, 14)), ROAD_TOP + 68, 190, 0),
+                ("stars", stars(240, 200, 90, 7), 6, 0, 0),
+                ("pines", pines(), ROAD_TOP - 150, 10, 0),
+                ("road", snow_road(), ROAD_TOP, 0, 0),
+                ("ruts_far", ruts(), ROAD_TOP + 54, 190, 0),
+                ("ruts_near", ruts(176, (58, 62, 76)), ROAD_TOP + 110, 190, 0),
+                ("post", delineator(), ROAD_TOP - 34, 190, 200),
             ],
         },
     }
