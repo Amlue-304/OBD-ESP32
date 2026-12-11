@@ -1,10 +1,16 @@
 import SwiftUI
 
 enum MonitorModule: String, CaseIterable, Identifiable {
-    case speedometer, engine, vehicle, fuel
+    case speedometer, engine, vehicle, fuel, faultCodes
     var id: String { rawValue }
     var title: String {
-        switch self { case .speedometer: return "速度仪表"; case .engine: return "发动机监控"; case .vehicle: return "车辆概览"; case .fuel: return "燃油" }
+        switch self {
+        case .speedometer: return "速度仪表"
+        case .engine: return "发动机监控"
+        case .vehicle: return "车辆概览"
+        case .fuel: return "燃油"
+        case .faultCodes: return "故障码"
+        }
     }
     var subtitle: String {
         switch self {
@@ -12,16 +18,24 @@ enum MonitorModule: String, CaseIterable, Identifiable {
         case .engine: return "转速、水温、油温与进气状态"
         case .vehicle: return "车外温度与电压"
         case .fuel: return "当前油量与加油记录"
+        case .faultCodes: return "已确认、待定与永久码"
         }
     }
     var symbol: String {
-        switch self { case .speedometer: return "speedometer"; case .engine: return "engine.combustion"; case .vehicle: return "car.side"; case .fuel: return "fuelpump" }
+        switch self {
+        case .speedometer: return "speedometer"
+        case .engine: return "engine.combustion"
+        case .vehicle: return "car.side"
+        case .fuel: return "fuelpump"
+        case .faultCodes: return "exclamationmark.triangle"
+        }
     }
     var focus: PollingFocus {
         switch self {
         case .speedometer: return InstrumentStyle.saved == .retro ? .retro : .speedometer
         case .engine: return .engine
         case .vehicle, .fuel: return .vehicle
+        case .faultCodes: return .home
         }
     }
 }
@@ -108,6 +122,8 @@ private struct PhoneOBDModuleView: View {
             case .fuel:
                 FuelView(connection: connection, round: round,
                          connect: beginConnection, openMap: openRound, goHome: returnToOBD)
+            case .faultCodes:
+                FaultCodesView(connection: connection, connect: beginConnection, goHome: returnToOBD)
             case .engine, .vehicle:
                 if let instrument {
                     MetricModuleView(connection: connection, module: instrument,

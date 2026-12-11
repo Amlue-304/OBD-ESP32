@@ -27,6 +27,9 @@ enum OBDCommand: String, CaseIterable {
     case throttlePosition = "0111"
     case acceleratorPosition = "0149"
     case ignitionAdvance = "010E"
+    case confirmedFaultCodes = "03"
+    case pendingFaultCodes = "07"
+    case permanentFaultCodes = "0A"
 
     static let initialization: [OBDCommand] = [
         .identify, .defaults, .echoOff, .linefeedsOff, .spacesOn,
