@@ -39,7 +39,7 @@ TC4 = {
     "spokes": 5,
     # (radius, width) of rim: an even-width spoke that flares into the rim at its foot.
     "spoke_profile": [(0.28, 0.19), (0.66, 0.19), (0.80, 0.205), (0.90, 0.245), (0.96, 0.30), (1.0, 0.345)],
-    "hub_radius": 0.30,
+    "hub_radius": 0.35,
     "caliper": {"front": (138, 222), "rear": (-42, 42)},   # degrees, clockwise from +x
     "supersample": 8,
 }
@@ -48,7 +48,8 @@ COLOURS = {
     "barrel": (22, 20, 20), "disc_edge": (112, 114, 118), "disc": (86, 88, 92),
     "disc_dark": (50, 52, 56), "caliper_dark": (120, 12, 14), "caliper": (220, 30, 26),
     "caliper_hi": (255, 104, 90), "bronze_hi": (196, 150, 86), "bronze": (146, 102, 48),
-    "bronze_dark": (84, 56, 24), "cap": (190, 146, 84),
+    "bronze_dark": (84, 56, 24), "cap": (214, 178, 104), "cap_hi": (255, 238, 190),
+    "nut": (40, 40, 44), "nut_hi": (168, 168, 174),
 }
 
 
@@ -107,16 +108,29 @@ def draw_tc4(cx: float, cy: float, rim: float, frame: int, side: str) -> Image.I
              [(x - nx * e, y - ny * e) for x, y in right[::-1]], "outline")
         poly(left + right[::-1], "bronze")
         poly((left if lit_left else right) + mid[::-1], "bronze_hi")
+    def dot(x, y, r, name):
+        d.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=names.index(name) + 1)
+
+    # Centre: outlined hub face lit from the upper left, five lug nuts on their
+    # ring between the spokes, and a brass centre cap in a dark bore.
     hub = TC4["hub_radius"] * rim
-    ring(hub + 0.8, "outline")
+    ring(hub + 0.9, "outline")
     ring(hub, "bronze_dark")
+    ring(hub, "bronze_hi", 190, 300, inner=hub - 1.0)
     ring(hub - 1.0, "bronze")
+
+    def square(x, y, size, name):                 # whole screen pixels keep tiny parts crisp
+        x0, y0 = int(x), int(y)
+        d.rectangle((x0 * k, y0 * k, (x0 + size) * k - 1, (y0 + size) * k - 1), fill=names.index(name) + 1)
+
     for n in range(TC4["spokes"]):
         ang = radians(phase + (n + 0.5) * step)
-        lx, ly = cx + cos(ang) * hub * 0.62, cy + sin(ang) * hub * 0.62
-        d.ellipse(((lx - 0.7) * k, (ly - 0.7) * k, (lx + 0.7) * k, (ly + 0.7) * k),
-                  fill=names.index("outline") + 1)
-    ring(1.4, "cap")
+        lx, ly = cx + cos(ang) * hub * 0.58 - 1, cy + sin(ang) * hub * 0.58 - 1
+        square(lx, ly, 2, "nut")                  # lug nut
+        square(lx, ly, 1, "nut_hi")               # its lit corner
+    square(cx - 1.5, cy - 1.5, 3, "outline")      # bore
+    square(cx - 1, cy - 1, 2, "cap")              # brass centre cap
+    square(cx - 1, cy - 1, 1, "cap_hi")
 
     data, stride = img.tobytes(), img.width
     out = Image.new("RGBA", (WHEEL_SIZE, WHEEL_SIZE))
