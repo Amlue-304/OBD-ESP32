@@ -37,7 +37,8 @@ SOURCE_RIM_RADIUS = 108.0
 # ADVAN Racing TC-4, Umber Bronze, drawn in screen pixels.
 TC4 = {
     "spokes": 5,
-    "spoke_profile": [(0.26, 0.34), (0.55, 0.23), (0.86, 0.19), (1.0, 0.26)],  # (radius, width) of rim
+    # (radius, width) of rim: an even-width spoke that flares into the rim at its foot.
+    "spoke_profile": [(0.28, 0.19), (0.66, 0.19), (0.80, 0.22), (0.90, 0.30), (0.96, 0.41), (1.0, 0.50)],
     "hub_radius": 0.30,
     "caliper": {"front": (138, 222), "rear": (-42, 42)},   # degrees, clockwise from +x
     "supersample": 8,
