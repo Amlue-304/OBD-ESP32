@@ -248,6 +248,14 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
    if(n<PIXEL_BACKGROUND_COUNT){char path[64];snprintf(path,sizeof path,"/tmp/mini-home-background-%u.ppm",n);save_ui(path);}
   }
   }
+ /* OBD_TEST_GIF=1 records the animated home, every background, into the artifacts for a preview GIF. */
+ {const char *gif=getenv("OBD_TEST_GIF");
+  int64_t t=anim_start+10000;
+  if(gif)for(unsigned b=0;b<PIXEL_BACKGROUND_COUNT;b++){
+   pixel_home_set_background(b);
+   for(int f=0;f<100;f++){pixel_home_animate(t+=40);lv_obj_update_layout(pixel);
+    char path[64];snprintf(path,sizeof path,"/tmp/frame-%u-%03d.ppm",b,f);save_ui(path);}}
+  pixel_home_set_background(0);}
  drag(input,150,200,160,0);assert(!home_ui_pixel_visible()&&clicks==0);
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;
