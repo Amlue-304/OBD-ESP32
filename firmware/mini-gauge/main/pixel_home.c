@@ -81,7 +81,8 @@ static void place_body(void)
 }
 
 /* Background: sky gradient as a style, scenery layers as images that scroll at
- * their own speed behind the car (parallax). A tiled layer shifts its image
+ * their own speed behind the car (parallax). The car faces left, so the
+ * scenery runs to the right. A tiled layer shifts its image
  * offset; a layer with a period is a row of small copies that move, so only the
  * copies redraw. */
 enum { MAX_SCENERY = 16 };
@@ -97,10 +98,10 @@ static void scroll_scenery(void)
         if (!l->speed) continue;
         int64_t moved = (int64_t)(travel * l->speed / 1000);
         if (!l->period) {
-            int32_t offset = -(int32_t)(moved % (int32_t)l->image.header.w);
+            int32_t offset = (int32_t)(moved % (int32_t)l->image.header.w);
             if (lv_image_get_offset_x(scenery[i]) != offset) lv_image_set_offset_x(scenery[i], offset);
         } else {
-            int32_t x = (int32_t)(scenery_copy[i] * l->period) - (int32_t)(moved % l->period);
+            int32_t x = (int32_t)((scenery_copy[i] - 1) * l->period) + (int32_t)(moved % l->period);
             if (lv_obj_get_x(scenery[i]) != x) lv_obj_set_x(scenery[i], x);
         }
     }
@@ -206,7 +207,8 @@ void pixel_home_animate(int64_t now_ms)
     if(frame_ms < WHEEL_FRAME_MIN_MS) frame_ms = WHEEL_FRAME_MIN_MS;
     if(now_ms-last_frame_ms >= frame_ms) {
         last_frame_ms=now_ms;
-        wheel_frame=(wheel_frame+1)%PIXEL_MINI_WHEEL_FRAME_COUNT;
+        /* Driving left: the wheels turn anticlockwise, so the frames run backwards. */
+        wheel_frame=(wheel_frame+PIXEL_MINI_WHEEL_FRAME_COUNT-1)%PIXEL_MINI_WHEEL_FRAME_COUNT;
         for(int i=0;i<2;i++)lv_image_set_src(wheels[i],&pixel_mini_wheels[i][wheel_frame]);
     }
     int up = (now_ms % BOB_PERIOD_MS) < BOB_UP_MS ? BOB_PIXELS : 0;
