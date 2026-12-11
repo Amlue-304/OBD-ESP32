@@ -206,34 +206,42 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  puts("Pixel Home clock: large centered time, clear of the round edge and car");
  lv_obj_t *front_wheel=lv_obj_get_child(pixel,2),*rear_wheel=lv_obj_get_child(pixel,3);
  lv_obj_t *headlamp=lv_obj_get_child(pixel,4),*taillamp=lv_obj_get_child(pixel,5);
- lv_obj_t *ready=lv_obj_get_child(pixel,6);
+ lv_obj_t *ready=lv_obj_get_child(pixel,6),*exhaust=lv_obj_get_child(pixel,7);
  assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN));
+ /* The scene always drives: wheels, lit lamps and exhaust, with or without OBD data. */
+ assert(!lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(rear_wheel,LV_OBJ_FLAG_HIDDEN));
+ assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
+ assert(!lv_obj_has_flag(exhaust,LV_OBJ_FLAG_HIDDEN));
+ {lv_area_t pipe,car_box;lv_obj_get_coords(exhaust,&pipe);lv_obj_get_coords(lv_obj_get_child(pixel,1),&car_box);
+  assert(pipe.x1>car_box.x1+car_box.x2-car_box.x1-40&&pipe.y1>car_box.y1+60);} /* Puffs leave the tail. */
+ {const void *src=lv_image_get_src(front_wheel);int32_t car_y=lv_obj_get_y(lv_obj_get_child(pixel,1));
+  bool bobbed=false;lv_refr_now(NULL);uint64_t before=rendered_pixels;
+  for(int t=0;t<500;t+=20){pixel_home_animate(anim_start+t);
+   if(lv_obj_get_y(lv_obj_get_child(pixel,1))!=car_y)bobbed=true;}
+  lv_obj_update_layout(pixel);lv_refr_now(NULL);
+  assert(lv_image_get_src(front_wheel)!=src&&bobbed&&rendered_pixels>before);
+  pixel_home_animate(anim_start+520);lv_refr_now(NULL);before=rendered_pixels;
+  pixel_home_animate(anim_start+580);lv_refr_now(NULL);
+  assert(rendered_pixels>before&&rendered_pixels-before<466U*466/3);} /* Wheels, puffs, body: not the screen. */
  for(unsigned i=0;i<lv_obj_get_child_count(pixel);i++)
   assert(!lv_obj_check_type(lv_obj_get_child(pixel,i),&lv_label_class));
  cs=CX_STREAMING;test_cx_enabled=test_obd_snapshot=true;test_speed=test_rpm=0;
  pixel_home_tick(anim_start+1000);
  assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN));
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
- assert(lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(rear_wheel,LV_OBJ_FLAG_HIDDEN));
  test_rpm=850;pixel_home_tick(anim_start+2000);
- assert(lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN));
+ assert(lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN));
  test_speed=42;pixel_home_tick(anim_start+3000);
- assert(!lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(rear_wheel,LV_OBJ_FLAG_HIDDEN));
+ assert(lv_color_eq(lv_obj_get_style_bg_color(taillamp,0),lv_color_hex(0xa62b35)));
+ pixel_home_animate(anim_start+3000);lv_obj_update_layout(pixel);
  save_ui("/tmp/mini-home-moving.ppm");
- lv_refr_now(NULL);uint64_t painted=rendered_pixels;
- pixel_home_tick(anim_start+3250);lv_refr_now(NULL);
- assert(rendered_pixels>painted&&rendered_pixels-painted<466U*466/4); /* Only wheel patches. */
  test_obd_snapshot=false;pixel_home_tick(anim_start+4000);
- assert(lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&
-        lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN)&&
-        lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
+ assert(lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
  test_obd_snapshot=true;test_speed=test_rpm=0;pixel_home_tick(anim_start+5000);
- assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN));
+ assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN));
  assert(lv_color_eq(lv_obj_get_style_bg_color(taillamp,0),lv_color_hex(0xff4650)));
- lv_refr_now(NULL);painted=rendered_pixels;
- pixel_home_tick(anim_start+5250);lv_refr_now(NULL);assert(rendered_pixels==painted);
  test_obd_snapshot=false;pixel_home_tick(anim_start+6000);
- assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
+ assert(!lv_obj_has_flag(ready,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
  drag(input,150,200,160,0);assert(!home_ui_pixel_visible()&&clicks==0);
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;

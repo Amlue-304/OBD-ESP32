@@ -390,6 +390,12 @@ static void update_home_dial(int64_t now_ms)
         state==CX_SCANNING||state==CX_CANDIDATE?"正在搜索":"未连接";
     home_ui_vehicle(status,false,0);
 }
+static void animate_home(lv_timer_t *timer)
+{
+    (void)timer;
+    if(lv_screen_active()==home_screen && !device_screen_is_off() && home_ui_pixel_visible())
+        pixel_home_animate(esp_timer_get_time() / 1000);
+}
 static void update_ui(lv_timer_t *timer)
 {
     (void)timer;
@@ -537,6 +543,7 @@ void app_main(void)
     update_ui(NULL);
     /* Readings feed the arc spring ten times a second; labels redraw only on change. */
     lv_timer_create(update_ui,100,NULL);
+    lv_timer_create(animate_home,20,NULL);
     accel_records_load(&accel_best);
     accel_screen=accel_ui_create(accel_home,accel_clear);
     accel_ui_records(&accel_best);
