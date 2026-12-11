@@ -4,6 +4,7 @@
 
 - **固件**：Waveshare ESP32-S3 Touch AMOLED 1.75C（466×466 圆形 AMOLED），ESP-IDF 5.5 + LVGL 9。
   通过蓝牙 OBD 适配器读取转速、水温、油量等数据，显示仪表盘。
+  另有停车时可玩的倾斜迷宫小游戏（用板载 QMI8658 陀螺仪，车辆行驶时自动暂停）。
 - **iPhone App**（SwiftUI）：手机直连 OBD 的仪表和车辆状态、油耗记录；连接圆屏时同步时间和油量设置。
 
 > 圆屏地图与导航已于 2026-12 下线（导航直接用手机），代码留档在 git 标签 `archive/map-navigation`，

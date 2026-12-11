@@ -170,7 +170,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(black>466*466*95/100);assert(pixels[100*466+233]==0);
  cs=CX_SCANNING;ms=MAP_OFF;ws=WIFI_OFF;saved[0]=35;saved[1]=0;
  lv_indev_t *input=lv_indev_create();lv_indev_set_type(input,LV_INDEV_TYPE_POINTER);lv_indev_set_read_cb(input,read_pointer);lv_indev_set_display(input,lv_display_get_default());lv_indev_set_mode(input,LV_INDEV_MODE_EVENT);
- lv_obj_t*h=home_ui_create(clicked,clicked,clicked);device_services_init(h);
+ lv_obj_t*h=home_ui_create(clicked,clicked,clicked,clicked);device_services_init(h);
  device_services_home_page_changed(home_ui_pixel_visible());
  lv_screen_load(h);update_home();lv_obj_update_layout(h);
  lv_obj_t *menu=lv_obj_get_child(h,1);
@@ -238,7 +238,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;
  for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);if(lv_obj_check_type(o,&lv_button_class)){home_buttons++;assert(lv_obj_get_height(o)>=100);}}
- assert(home_buttons==3);
+ assert(home_buttons==4);
  {lv_area_t icon,key;lv_obj_get_coords(shutdown_icon,&icon);
   for(unsigned i=0;i<lv_obj_get_child_count(menu);i++){lv_obj_t*o=lv_obj_get_child(menu,i);
    if(!lv_obj_check_type(o,&lv_button_class))continue;lv_obj_get_coords(o,&key);
@@ -247,7 +247,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  home_ui_vehicle("已关闭",false,0.9);save_ui("/tmp/mini-home-native.ppm");
  home_ui_vehicle("42 km/h",true,0.38);save_ui("/tmp/mini-home-live.ppm");
  home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);{unsigned b=rendered_stripes;home_ui_vehicle("42 km/h",true,0.38);lv_refr_now(NULL);assert(rendered_stripes==b);}
- home_ui_vehicle("未连接",false,0);check_buttons(menu);assert(clicks==3);clicks=2; /* Count the gauge checks from two as before. */
+ home_ui_vehicle("未连接",false,0);check_buttons(menu);assert(clicks==4);clicks=2; /* Count the gauge checks from two as before. */
  drag(input,310,200,-160,0);assert(home_ui_pixel_visible()&&clicks==2);
  assert(lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  drag(input,310,200,-160,0);assert(!home_ui_pixel_visible()&&clicks==2);

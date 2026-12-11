@@ -387,7 +387,7 @@ void home_ui_vehicle(const char *status,bool live,double rpm_fraction)
     int32_t ring=live?(int32_t)lroundf((float)LV_CLAMP(0.0,rpm_fraction,1.0)*DASHBOARD_ARC_RANGE):0;
     if(lv_arc_get_value(home_ring)!=ring)lv_arc_set_value(home_ring,ring);
 }
-lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t accel,lv_event_cb_t settings)
+lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t accel,lv_event_cb_t settings,lv_event_cb_t maze)
 {
     lv_obj_t *screen=lv_obj_create(NULL);base(screen);
     lv_obj_add_flag(screen,LV_OBJ_FLAG_CLICKABLE);
@@ -420,11 +420,15 @@ lv_obj_t *home_ui_create(lv_event_cb_t dashboard,lv_event_cb_t accel,lv_event_cb
     home_status=text(o,"未连接",&lv_font_montserrat_16,0x8f9ba5,0,30);
     lv_obj_set_width(home_status,140);lv_label_set_long_mode(home_status,LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(home_status,LV_TEXT_ALIGN_CENTER,0);
-    o=dial(home_menu,100,-60,150,0x15110f,0x3a2620,accel);
+    /* Three keys along the lower rim: 0-100 left, maze in the middle, settings right. */
+    o=dial(home_menu,100,-105,112,0x15110f,0x3a2620,accel);
     text(o,"0-100",&lv_font_montserrat_20,0xef947a,0,-12);
     text(o,"加速",&lv_font_montserrat_16,0xd6dce1,0,18);
-    o=dial(home_menu,100,60,150,0x141a20,0x2c343c,settings);
+    o=dial(home_menu,100,105,112,0x141a20,0x2c343c,settings);
     text(o,LV_SYMBOL_SETTINGS,&lv_font_montserrat_24,0xa8b3bd,0,-12);
     text(o,"设置",&lv_font_montserrat_16,0xd6dce1,0,20);
+    o=dial(home_menu,100,0,168,0x141a20,0x2c343c,maze);
+    text(o,LV_SYMBOL_SHUFFLE,&lv_font_montserrat_24,0xa8b3bd,0,-12);
+    text(o,"迷宫",&lv_font_montserrat_16,0xd6dce1,0,20);
     return screen;
 }

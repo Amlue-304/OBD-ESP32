@@ -19,6 +19,7 @@
 #include "fuel_calibration.h"
 #include "fuel_tracker.h"
 #include "accel_ui.h"
+#include "maze_ui.h"
 #include "clock_sync.h"
 #ifdef OBD_DESK_BENCH
 #include "obd.h"
@@ -28,7 +29,7 @@
 static const char *TAG = "mini_gauge";
 static unsigned page;
 static telemetry data;
-static lv_obj_t *home_screen, *gauge_screen, *accel_screen;
+static lv_obj_t *home_screen, *gauge_screen, *accel_screen, *maze_screen;
 static lv_obj_t *title_label, *value_label, *unit_label, *detail_label;
 static lv_obj_t *mode_label, *status_label, *peak_label;
 static dashboard_view view;
@@ -145,6 +146,28 @@ static void open_gauge(lv_event_t *event)
     show_page(0);
 }
 static void open_settings(lv_event_t *event) { (void)event; settings_ui_open(); sync_obd(); }
+/* Tilt maze: only vehicle speed is polled (the default for other screens),
+ * so the game can pause as soon as the car moves. */
+static void open_maze(lv_event_t *event)
+{
+    (void)event;
+    if(obd_override==OBD_FORCED_OFF)obd_override=OBD_AUTO;
+    lv_screen_load(maze_screen);
+    sync_obd();
+}
+/* Moving from 5 km/h, stopped at 1 km/h or below; without any OBD link the
+ * car is taken as parked, and stale readings keep the last decision. */
+static void update_maze_lock(int64_t now_ms)
+{
+    static bool moving;
+    telemetry sample;
+    double speed;
+    bool streaming=cx_ble_is_enabled()&&cx_ble_status()==CX_STREAMING;
+    if(!streaming)moving=false;
+    else if(obd_transport_snapshot(&sample)&&telemetry_get(&sample,METRIC_SPEED,now_ms,3000,&speed))
+        moving=speed>=5?true:speed<=1?false:moving;
+    maze_ui_set_moving(moving);
+}
 
 /* 0-100 km/h timer: every speed reading, with its own timestamp, goes to the
  * timer; only vehicle speed is polled while the screen is shown. */
@@ -337,6 +360,7 @@ static void update_ui(lv_timer_t *timer)
         pixel_home_tick(now_ms);
         if(!home_ui_pixel_visible())update_home_dial(now_ms);
     }
+    if(lv_screen_active()==maze_screen)update_maze_lock(now_ms);
     if (lv_screen_active() != gauge_screen || device_screen_is_off()) return;
 #ifdef OBD_DESK_BENCH
     if (bench_running) return;
@@ -479,7 +503,8 @@ void app_main(void)
     accel_ui_records(&accel_best);
     screen_care_register_driving(accel_screen);
     lv_timer_create(accel_refresh,ACCEL_REFRESH_MS,NULL);
-    home_screen=home_ui_create(open_gauge,open_accel,open_settings);
+    maze_screen=maze_ui_create(go_home);
+    home_screen=home_ui_create(open_gauge,open_accel,open_settings,open_maze);
     device_services_init(home_screen);
     device_services_home_page_changed(home_ui_pixel_visible());
     device_idle_register_obd_screen(gauge_screen, go_home);

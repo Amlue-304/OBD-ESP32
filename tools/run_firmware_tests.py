@@ -74,6 +74,7 @@ def main():
       'boot-animation': ([], ['tests/boot_animation_test.c','main/boot_animation.c']),
       'dashboard': (['-I'+str(FW/'tests/device_host')], ['tests/dashboard_ui_test.c','main/dashboard_ui.c','main/pixel_home.c','main/pixel_mini_car.c','main/device_state.c','main/screen_care.c','main/accel_ui.c','main/accel_records.c']),
       'settings': ([], ['tests/device_settings_test.c','main/keypad.c','main/screen_care.c']),
+      'maze-ui': ([], ['tests/maze_ui_test.c','main/maze_ui.c','main/maze_logic.c']),
       'device-services': (['-I'+str(FW/'tests/device_host')], ['tests/device_services_test.c','main/device_state.c','main/screen_care.c']),
     }
     env = os.environ.copy()
@@ -123,6 +124,7 @@ def main():
       'fuel-calibration': ['tests/fuel_calibration_test.c','main/fuel_calibration.c'],
       'fuel-tracker': ['tests/fuel_tracker_test.c','main/fuel_tracker.c'],
       'accel-timer': ['tests/accel_timer_test.c','main/accel_timer.c','main/accel_records.c'],
+      'maze-logic': ['tests/maze_logic_test.c','main/maze_logic.c'],
     }.items():
         exe=OUT/name
         run(base+[FW/f for f in files]+['-lm','-o',exe]);run([exe])
