@@ -39,7 +39,9 @@ TC4 = {
     "spokes": 5,
     # (radius, width) of rim: an even-width spoke that flares into the rim at its foot.
     "spoke_profile": [(0.28, 0.19), (0.66, 0.19), (0.80, 0.205), (0.90, 0.245), (0.96, 0.30), (1.0, 0.345)],
-    "hub_radius": 0.336,         # centre disc, of the rim radius
+    "hub_radius": 0.29,          # centre disc, of the rim radius
+    "pocket_radius": 0.222,      # recessed ring holding the lug nuts, of the rim radius
+    "fillet": 3.2,               # screen px over which a spoke root curves into the disc
     "caliper": {"front": (138, 222), "rear": (-42, 42)},   # degrees, clockwise from +x
     "supersample": 8,
 }
@@ -110,9 +112,14 @@ def draw_tc4(cx: float, cy: float, rim: float, frame: int, side: str) -> Image.I
     for n in range(TC4["spokes"]):
         ang = radians(phase + n * step)
         ux, uy, nx, ny = cos(ang), sin(ang), -sin(ang), cos(ang)
-        # Root fillet: the spoke widens as it runs into the centre disc.
-        prof = [(hub * 0.7, hub * 1.15), (hub + 0.6, hub * 0.78), (hub + 2.2, TC4["spoke_profile"][0][1] * rim)]
-        prof += [(r * reach, wd * rim) for r, wd in TC4["spoke_profile"] if r * reach > hub + 2.2]
+        # Root fillet: a concave curve widens the spoke smoothly where it meets the disc.
+        base = TC4["spoke_profile"][0][1] * rim
+        fillet = TC4["fillet"]
+        prof = []
+        for i in range(13):
+            t = i / 12                                          # 0 at the disc edge, 1 where the fillet ends
+            prof.append((hub - 0.8 + t * (fillet + 0.8), base + hub * 0.95 * (1 - t) ** 2.2))
+        prof += [(r * reach, wd * rim) for r, wd in TC4["spoke_profile"] if r * reach > hub + fillet]
         left = [(cx + ux * r + nx * wd / 2, cy + uy * r + ny * wd / 2) for r, wd in prof]
         right = [(cx + ux * r - nx * wd / 2, cy + uy * r - ny * wd / 2) for r, wd in prof]
         mid = [(cx + ux * r, cy + uy * r) for r, _ in prof]
@@ -129,7 +136,7 @@ def draw_tc4(cx: float, cy: float, rim: float, frame: int, side: str) -> Image.I
     ring(hub, "bronze_hi", 200, 290, inner=hub - 1.0)
 
     # A smaller recessed ring inside the disc holds the five lug nuts and the hub cap.
-    pocket = hub * 0.66
+    pocket = TC4["pocket_radius"] * rim
     ring(pocket + 0.8, "outline")
     ring(pocket, "bronze_dark")
     ring(pocket, "bronze", 20, 110, inner=pocket - 0.9)      # far wall of the recess catches light
