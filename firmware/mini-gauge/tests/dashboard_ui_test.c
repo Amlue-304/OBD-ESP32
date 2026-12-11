@@ -5,6 +5,7 @@
 #include "../main/clock_sync.c"
 #include "dashboard_ui.h"
 #include "pixel_home.h"
+#include "pixel_mini_car.h"
 #include "accel_ui.h"
 #include <stdlib.h>
 static unsigned clicks,swipe_page_index,swipes;
@@ -220,14 +221,15 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
  test_rpm=850;pixel_home_tick(anim_start+2000);
  test_speed=42;pixel_home_tick(anim_start+3000);
- assert(lv_color_eq(lv_obj_get_style_bg_color(taillamp,0),lv_color_hex(0xa62b35)));
+ assert(lv_image_get_src(taillamp)==&pixel_mini_taillamp[0]); /* Running light while moving. */
  pixel_home_animate(anim_start+3000);lv_obj_update_layout(pixel);
  save_ui("/tmp/mini-home-moving.ppm");
  test_obd_snapshot=false;pixel_home_tick(anim_start+4000);
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
  test_obd_snapshot=true;test_speed=test_rpm=0;pixel_home_tick(anim_start+5000);
  assert(!lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN));
- assert(lv_color_eq(lv_obj_get_style_bg_color(taillamp,0),lv_color_hex(0xff4650)));
+ assert(lv_image_get_src(taillamp)==&pixel_mini_taillamp[1]);  /* Brake-bright when stopped. */
+ assert(lv_image_get_src(headlamp)==&pixel_mini_headlamp);
  test_obd_snapshot=false;pixel_home_tick(anim_start+6000);
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
  drag(input,150,200,160,0);assert(!home_ui_pixel_visible()&&clicks==0);

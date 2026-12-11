@@ -10,5 +10,10 @@ enum {
     PIXEL_MINI_SCALE_PERCENT = 113,   /* car size against the first 138 px sprite */
     PIXEL_MINI_FRONT_WHEEL_X = 49, PIXEL_MINI_FRONT_WHEEL_Y = 96,
     PIXEL_MINI_REAR_WHEEL_X = 269, PIXEL_MINI_REAR_WHEEL_Y = 96,
+    PIXEL_MINI_HEADLAMP_X = -34, PIXEL_MINI_HEADLAMP_Y = 58,
+    PIXEL_MINI_TAILLAMP_X = 326, PIXEL_MINI_TAILLAMP_Y = 56,
 };
 extern const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT];
+/* Lit lamps with their glow: headlamp, and tail lamp as running light [0] or brake light [1]. */
+extern const lv_image_dsc_t pixel_mini_headlamp;
+extern const lv_image_dsc_t pixel_mini_taillamp[2];

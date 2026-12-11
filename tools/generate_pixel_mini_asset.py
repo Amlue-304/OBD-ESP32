@@ -140,6 +140,106 @@ def encode(image: Image.Image) -> bytes:
     return bytes(colors + alpha)
 
 
+def encode_soft(image: Image.Image) -> bytes:
+    """Like encode, but keeps partial alpha for glows."""
+    colors = bytearray()
+    alpha = bytearray()
+    for red, green, blue, opacity in image.getdata():
+        value = ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3)
+        colors.extend((value & 255, value >> 8))
+        alpha.append(opacity)
+    return bytes(colors + alpha)
+
+
+# Lit lamps, measured on the 156 px car (scaled with HEIGHT). Glows use stepped alpha
+# bands so they keep the pixel look.
+HEADLAMP = {"centre": (29.5, 79.0), "radius": 12.5, "box": (-34, 58, 50, 100)}
+TAILLAMP = {"box": (326, 56, 361 + 10, 96)}
+WARM = (255, 236, 176)
+
+
+def blend(under, over, a):
+    return tuple(round(u + (o - u) * a / 255) for u, o in zip(under, over))
+
+
+def lit_headlamp(sprite: Image.Image):
+    k = HEIGHT / 156
+    cx, cy, r = HEADLAMP["centre"][0] * k, HEADLAMP["centre"][1] * k, HEADLAMP["radius"] * k
+    x0, y0, x1, y1 = (round(v * k) for v in HEADLAMP["box"])
+    out = Image.new("RGBA", (x1 - x0, y1 - y0))
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            under = sprite.getpixel((x, y)) if 0 <= x < sprite.width and 0 <= y < sprite.height else (0, 0, 0, 0)
+            d = ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) ** 0.5
+            px = None
+            if d <= r and under[3]:
+                lum = sum(under[:3]) / 3
+                inner = d <= r - 2.2 * k
+                if lum > 150:
+                    px = (255, 255, 248, 255)          # LED ring
+                elif inner and lum > 60:
+                    px = (255, 242, 206, 255)          # lit lens
+                elif inner:
+                    px = (226, 214, 180, 255)          # projector picks up the light
+            else:
+                # Beam: a wedge forward of the lamp, fading away from the car.
+                beam = None
+                if x < cx - r * 0.6 and not under[3]:
+                    spread = r * 0.55 + (cx - x) * 0.28
+                    if abs(y + 0.5 - (cy + (cx - x) * 0.10)) <= spread:
+                        reach = (cx - x) / (cx - x0)
+                        edge = abs(y + 0.5 - (cy + (cx - x) * 0.10)) / spread
+                        beam = (120, 92, 68, 46, 26)[min(4, int(reach * 5))]
+                        if edge > 0.7:
+                            beam = beam * 2 // 3
+                halo = None
+                if r < d <= r + 5 * k:
+                    halo = 110 if d <= r + 1.6 * k else 64 if d <= r + 3.2 * k else 30
+                a = max(beam or 0, halo or 0)
+                if a:
+                    if under[3]:
+                        px = (*blend(under[:3], WARM, a), 255)
+                    else:
+                        px = (*WARM, a)
+            if px:
+                out.putpixel((x - x0, y - y0), px)
+    return out, (x0, y0)
+
+
+def lit_taillamp(sprite: Image.Image, brake: bool):
+    from PIL import ImageFilter
+    k = HEIGHT / 156
+    x0, y0, x1, y1 = (round(v * k) for v in TAILLAMP["box"])
+    region = Image.new("RGBA", (x1 - x0, y1 - y0))
+    region.paste(sprite.crop((x0, y0, min(x1, sprite.width), y1)), (0, 0))
+    lens = Image.new("L", region.size, 0)
+    for y in range(region.height):
+        for x in range(region.width):
+            rr, g, b, a = region.getpixel((x, y))
+            if a and rr > 120 and g < 90 and b < 90:
+                lens.putpixel((x, y), 255)
+    rings = [lens.filter(ImageFilter.MaxFilter(n)) for n in ((3, 5, 7) if not brake else (3, 7, 11))]
+    alphas = (120, 64, 28) if not brake else (170, 100, 44)
+    glow = (255, 40, 36) if brake else (230, 30, 34)
+    out = Image.new("RGBA", region.size)
+    for y in range(region.height):
+        for x in range(region.width):
+            under = region.getpixel((x, y))
+            if lens.getpixel((x, y)):
+                bright = under[0] > 200
+                if brake:
+                    px = (255, 120, 104, 255) if bright else (255, 52, 44, 255)
+                else:
+                    px = (255, 72, 64, 255) if bright else (214, 26, 28, 255)
+            else:
+                a = next((al for ring, al in zip(rings, alphas) if ring.getpixel((x, y))), 0)
+                if not a:
+                    continue
+                px = (*blend(under[:3], glow, a), 255) if under[3] else (*glow, a)
+            out.putpixel((x, y), px)
+    return out, (x0, y0)
+
+
 def array(name: str, data: bytes) -> str:
     rows = [", ".join(f"0x{byte:02x}" for byte in data[i : i + 16])
             for i in range(0, len(data), 16)]
@@ -195,6 +295,10 @@ def main() -> None:
         frames.append(side_frames)
         tops.append((left, top))
 
+    headlamp, head_at = lit_headlamp(sprite)
+    tails = [lit_taillamp(sprite, brake) for brake in (False, True)]
+    tail_at = tails[0][1]
+
     car_data = encode(sprite)
     output = ("/* Generated by tools/generate_pixel_mini_asset.py. Do not edit. */\n"
               '#include "pixel_mini_car.h"\n\n' + array("car_pixels", car_data))
@@ -204,6 +308,14 @@ def main() -> None:
             name = f"{side}_wheel_{frame}_pixels"
             output += array(name, encode(image))
             wheel_names[s_i].append(name)
+    output += array("headlamp_pixels", encode_soft(headlamp))
+    output += array("taillamp_run_pixels", encode_soft(tails[0][0]))
+    output += array("taillamp_brake_pixels", encode_soft(tails[1][0]))
+    output += "const lv_image_dsc_t pixel_mini_headlamp = " + \
+        descriptor("headlamp_pixels", *headlamp.size) + ";\n"
+    output += "const lv_image_dsc_t pixel_mini_taillamp[2] = {\n    " + \
+        descriptor("taillamp_run_pixels", *tails[0][0].size) + ",\n    " + \
+        descriptor("taillamp_brake_pixels", *tails[1][0].size) + ",\n};\n\n"
     output += "const lv_image_dsc_t pixel_mini_car = " + \
         descriptor("car_pixels", width, HEIGHT) + ";\n\n"
     output += "const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT] = {\n"
@@ -220,8 +332,13 @@ def main() -> None:
         f"enum {{\n    PIXEL_MINI_WHEEL_FRAME_COUNT = {WHEEL_FRAMES},\n"
         f"    PIXEL_MINI_SCALE_PERCENT = {round(HEIGHT * 100 / 138)},   /* car size against the first 138 px sprite */\n"
         f"    PIXEL_MINI_FRONT_WHEEL_X = {tops[0][0]}, PIXEL_MINI_FRONT_WHEEL_Y = {tops[0][1]},\n"
-        f"    PIXEL_MINI_REAR_WHEEL_X = {tops[1][0]}, PIXEL_MINI_REAR_WHEEL_Y = {tops[1][1]},\n}};\n"
-        "extern const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT];\n")
+        f"    PIXEL_MINI_REAR_WHEEL_X = {tops[1][0]}, PIXEL_MINI_REAR_WHEEL_Y = {tops[1][1]},\n"
+        f"    PIXEL_MINI_HEADLAMP_X = {head_at[0]}, PIXEL_MINI_HEADLAMP_Y = {head_at[1]},\n"
+        f"    PIXEL_MINI_TAILLAMP_X = {tail_at[0]}, PIXEL_MINI_TAILLAMP_Y = {tail_at[1]},\n}};\n"
+        "extern const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT];\n"
+        "/* Lit lamps with their glow: headlamp, and tail lamp as running light [0] or brake light [1]. */\n"
+        "extern const lv_image_dsc_t pixel_mini_headlamp;\n"
+        "extern const lv_image_dsc_t pixel_mini_taillamp[2];\n")
     print(f"{width}x{HEIGHT} car, 2x{WHEEL_FRAMES} TC-4 wheel frames, "
           f"{len(car_data) + 2 * WHEEL_FRAMES * WHEEL_SIZE * WHEEL_SIZE * 3} bytes RGB565A8")
     if args.preview:
@@ -229,6 +346,11 @@ def main() -> None:
         white = Image.new("RGBA", sprite.size, (255, 255, 255, 255))
         white.alpha_composite(sprite)
         white.resize((width * 3, HEIGHT * 3), Image.Resampling.NEAREST).save(args.preview / "car_x3_white.png")
+        night = Image.new("RGBA", (width + 60, HEIGHT + 10), (7, 17, 28, 255))
+        night.alpha_composite(sprite, (40, 5))
+        night.alpha_composite(headlamp, (40 + head_at[0], 5 + head_at[1]))
+        night.alpha_composite(tails[1][0], (40 + tail_at[0], 5 + tail_at[1]))
+        night.resize((night.width * 3, night.height * 3), Image.Resampling.NEAREST).save(args.preview / "lamps_x3.png")
         strip = Image.new("RGBA", (WHEEL_SIZE * WHEEL_FRAMES, WHEEL_SIZE * 2), (7, 17, 28, 255))
         for row, side_frames in enumerate(frames):
             for f, image in enumerate(side_frames):

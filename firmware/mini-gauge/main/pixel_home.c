@@ -26,9 +26,6 @@ enum {
      * under the back of the bumper, behind the body. */
     PIPE_X = 3, PIPE_Y = 40,
     EXHAUST_X = S(312) - PIPE_X, EXHAUST_Y = S(119) - PIPE_Y, EXHAUST_W = 84, EXHAUST_H = 45,
-    /* Lamp patches: size and centre offset from the car's centre. */
-    HEADLAMP_W = S(10), HEADLAMP_H = S(6), HEADLAMP_DX = S(-130), HEADLAMP_DY = S(3),
-    TAILLAMP_W = S(6), TAILLAMP_H = S(17), TAILLAMP_DX = S(145), TAILLAMP_DY = S(5),
     PUFFS = 5, PUFF_LIFE_MS = 1000, PUFF_BLOCK = 3,
 };
 
@@ -76,8 +73,8 @@ static void draw_exhaust(lv_event_t *event)
 static void place_body(void)
 {
     lv_obj_align(car, LV_ALIGN_CENTER, CAR_X, CAR_Y - bob);
-    lv_obj_align_to(front_light, car, LV_ALIGN_CENTER, HEADLAMP_DX, HEADLAMP_DY);
-    lv_obj_align_to(rear_light, car, LV_ALIGN_CENTER, TAILLAMP_DX, TAILLAMP_DY);
+    lv_obj_align_to(front_light, car, LV_ALIGN_TOP_LEFT, PIXEL_MINI_HEADLAMP_X, PIXEL_MINI_HEADLAMP_Y);
+    lv_obj_align_to(rear_light, car, LV_ALIGN_TOP_LEFT, PIXEL_MINI_TAILLAMP_X, PIXEL_MINI_TAILLAMP_Y);
     lv_obj_align_to(exhaust, car, LV_ALIGN_TOP_LEFT, EXHAUST_X, EXHAUST_Y);
 }
 
@@ -100,12 +97,14 @@ void pixel_home_create(lv_obj_t *parent)
                         i?PIXEL_MINI_REAR_WHEEL_Y:PIXEL_MINI_FRONT_WHEEL_Y);
         lv_obj_remove_flag(wheels[i],LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
     }
-    front_light = plain(parent, HEADLAMP_W, HEADLAMP_H, 0, 0);
-    rear_light = plain(parent, TAILLAMP_W, TAILLAMP_H, 0, 0);
-    lv_obj_set_style_bg_opa(front_light, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_opa(rear_light, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(front_light, lv_color_hex(0xffedb3), 0);
-    lv_obj_set_style_bg_color(rear_light, lv_color_hex(0xff4650), 0);
+    /* Lit lamps with a soft pixel glow and a headlight beam; the tail lamp is
+     * brake-bright while stopped and a running light while moving. */
+    front_light = lv_image_create(parent);
+    lv_image_set_src(front_light, &pixel_mini_headlamp);
+    rear_light = lv_image_create(parent);
+    lv_image_set_src(rear_light, &pixel_mini_taillamp[1]);
+    lv_obj_remove_flag(front_light, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(rear_light, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     place_body();
 }
 
@@ -143,6 +142,6 @@ void pixel_home_tick(int64_t now_ms)
         speed_kmh=moving?speed:0;
         /* Tail lamp dims to a running light while the car moves, brake-bright when it stops. */
         if(moving!=was_moving)
-            lv_obj_set_style_bg_color(rear_light,lv_color_hex(moving?0xa62b35:0xff4650),0);
+            lv_image_set_src(rear_light,&pixel_mini_taillamp[moving?0:1]);
     }
 }
