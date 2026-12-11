@@ -186,7 +186,7 @@ def lit_headlamp(sprite: Image.Image):
                 beam = None
                 front = next((fx for fx in range(sprite.width) if 0 <= y < sprite.height
                               and sprite.getpixel((fx, y))[3]), sprite.width)
-                if x < min(cx - r * 0.6, front - 3 * k) and not under[3]:
+                if x < min(cx - r * 0.6, front) and not under[3]:
                     spread = r * 0.55 + (cx - x) * 0.28
                     if abs(y + 0.5 - (cy + (cx - x) * 0.10)) <= spread:
                         reach = (cx - x) / (cx - x0)
@@ -195,8 +195,9 @@ def lit_headlamp(sprite: Image.Image):
                         if edge > 0.7:
                             beam = beam * 2 // 3
                 halo = None
-                if r + 1.5 * k < d <= r + 4.5 * k:
-                    halo = 34 if d <= r + 3 * k else 18     # faint, apart from the lamp
+                if d <= r + 7 * k:
+                    # Starts right at the black outline and fades out in steps.
+                    halo = 130 if d <= r + 2 * k else 84 if d <= r + 4 * k else 48 if d <= r + 5.5 * k else 22
                 a = max(beam or 0, halo or 0)
                 # Glow only in the air around the car: the lamp housing and body keep
                 # their outline, so the lamp keeps its shape.
