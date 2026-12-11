@@ -10,6 +10,9 @@ int main(int argc, char **argv)
     assert(fuel_calibration_display(180 * 100.0 / 255) > 70.58);
     const uint8_t mini[] = {82, 9, 1, 1, 1, 180, 100};
     assert(fuel_calibration_receive(mini, sizeof mini));
+    fuel_calibration_set_session(true);
+    assert(!fuel_calibration_active());
+    assert(fuel_calibration_receive(mini, sizeof mini));
     assert(fuel_calibration_active());
     assert(fuel_calibration_display(180 * 100.0 / 255) == 100);
     double before = fuel_calibration_display(50 * 100.0 / 255);
@@ -22,6 +25,10 @@ int main(int argc, char **argv)
     uint8_t invalid[] = {82, 9, 1, 1, 2, 180, 100, 50, 40};
     assert(!fuel_calibration_receive(invalid, sizeof invalid));
     assert(fuel_calibration_display(180 * 100.0 / 255) == 100);
+    fuel_calibration_set_session(false);
+    fuel_calibration_set_session(true);
+    assert(!fuel_calibration_active());
+    assert(fuel_calibration_display(180 * 100.0 / 255) < 71);
     const uint8_t disable[] = {82, 9, 1, 0, 0};
     assert(fuel_calibration_receive(disable, sizeof disable));
     assert(!fuel_calibration_active());

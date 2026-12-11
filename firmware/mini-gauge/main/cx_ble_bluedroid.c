@@ -281,7 +281,7 @@ static void control_tick(void *arg)
 }
 bool cx_ble_write_command(uint16_t handle,uint16_t target,const uint8_t *data,size_t length)
 {
-    static const char *const allow[]={"ATD\r","ATE0\r","ATL0\r","ATS1\r","ATH1\r","ATSP0\r","0100\r","ATDPN\r","0120\r","0140\r","010C\r","010D\r","0105\r","015C\r","010F\r","010B\r","0133\r","0142\r","012F\r","0146\r"};
+    static const char *const allow[]={"ATD\r","ATE0\r","ATL0\r","ATS1\r","ATH1\r","ATSP0\r","0100\r","ATDPN\r","0120\r","0140\r","010C\r","010D\r","0105\r","015C\r","010F\r","010B\r","0133\r","0142\r","012F\r","0146\r","0110\r","0104\r","0111\r","010E\r"};
     bool valid=false;if(!data)return false;
     for(unsigned i=0;i<sizeof(allow)/sizeof(allow[0]);i++)if(strlen(allow[i])==length&&!memcmp(data,allow[i],length))valid=true;
     if(!valid||!atomic_load(&enabled)||!obd_transport_polling_enabled())return false;

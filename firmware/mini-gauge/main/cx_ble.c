@@ -82,7 +82,7 @@ static int command_written(uint16_t handle, const struct ble_gatt_error *error,
 bool cx_ble_write_command(uint16_t handle, uint16_t target, const uint8_t *data, size_t len)
 {
     static const char *const allow[] = {"ATD\r","ATE0\r","ATL0\r","ATS1\r","ATH1\r","ATSP0\r","0100\r","ATDPN\r",
-        "0120\r","0140\r","010C\r","010D\r","0105\r","015C\r","010F\r","010B\r","0133\r","0142\r","012F\r","0146\r"};
+        "0120\r","0140\r","010C\r","010D\r","0105\r","015C\r","010F\r","010B\r","0133\r","0142\r","012F\r","0146\r","0110\r","0104\r","0111\r","010E\r"};
     if (!data) return false;
     bool valid = false;
     for (size_t i=0; i<sizeof(allow)/sizeof(allow[0]); i++)

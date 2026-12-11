@@ -109,11 +109,14 @@ def main():
     run([OUT/'obd-response'])
     run(base+[FW/'tests/obd_session_test.c',*obd_sources,'-o',OUT/'obd-session'])
     run([OUT/'obd-session'])
+    run(base+[FW/'tests/obd_vehicle_replay_test.c',
+              *obd_sources,'-o',OUT/'obd-vehicle-replay'])
+    run([OUT/'obd-vehicle-replay'])
     run(base+[FW/'tests/clock_sync_test.c',
               '-o',OUT/'clock-sync'])
     run([OUT/'clock-sync'])
     run(base+['-pthread','-I'+str(FW/'tests/host'),FW/'tests/obd_transport_test.c',
-              FW/'tests/host/freertos_mock.c',FW/'main/obd_transport.c',FW/'main/fuel_tracker.c',*obd_sources,
+              FW/'tests/host/freertos_mock.c',FW/'main/obd_transport.c',FW/'main/fuel_tracker.c',FW/'main/fuel_calibration.c',*obd_sources,
               '-o',OUT/'obd-transport'])
     run([OUT/'obd-transport'])
     run(base[:1]+['-I'+str(FW/'tests/wifi_host')]+base[1:]+

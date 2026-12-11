@@ -4,16 +4,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef struct { uint32_t address, supports[3]; } obd_ecu;
+typedef struct { obd_reply replies[OBD_MAX_ECUS]; unsigned count; } obd_discovery;
+typedef struct { unsigned char ecu, misses; } obd_metric_route;
+
 typedef struct {
     unsigned phase, cursor;
     int pending_pid;
     bool awaiting, failed;
-    uint32_t supports[3];
+    obd_ecu ecus[OBD_MAX_ECUS];
+    unsigned ecu_count;
+    obd_metric_route routes[METRIC_COUNT];
     unsigned search_attempts;
-    bool initial_can_support_valid;
-    struct { int source; uint32_t mask; } initial_iso, initial_kwp;
+    obd_discovery initial[4];
     obd_protocol protocol;
-    int ecu_source;
     int64_t search_ready_ms;
     /* Metrics on the visible gauge page (bit = metric_id). Full polling asks
      * for them in two of every three requests and rotates the rest. */

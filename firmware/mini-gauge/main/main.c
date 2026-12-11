@@ -82,7 +82,13 @@ static const page_config pages[] = {
     {"进气温度", "°C", METRIC_INTAKE_TEMP, METRIC_AMBIENT_TEMP, "车外温度", "°C", 120, PEAK_HIGH,
      OBD_FOCUS(METRIC_INTAKE_TEMP)},
     {"ECU 电压", "V", METRIC_VOLTAGE, METRIC_COUNT, NULL, NULL, 16, PEAK_LOW, OBD_FOCUS(METRIC_VOLTAGE)},
-    {"燃油余量", "%", METRIC_FUEL, METRIC_COUNT, NULL, NULL, 100, PEAK_NONE, OBD_FOCUS(METRIC_FUEL)}
+    {"燃油余量", "%", METRIC_FUEL, METRIC_COUNT, NULL, NULL, 100, PEAK_NONE, OBD_FOCUS(METRIC_FUEL)},
+    /* Ported from obd-dashboard codex/round-obd-engine-data. */
+    {"发动机负荷", "%", METRIC_ENGINE_LOAD, METRIC_THROTTLE_POSITION, "节气门开度", "%", 100, PEAK_HIGH,
+     OBD_FOCUS(METRIC_ENGINE_LOAD) | OBD_FOCUS(METRIC_THROTTLE_POSITION)},
+    /* PID 0E spans -64..63.5 degrees; arc_units() shifts it to 0..128. */
+    {"点火提前角", "°", METRIC_IGNITION_ADVANCE, METRIC_COUNT, NULL, NULL, 128, PEAK_NONE,
+     OBD_FOCUS(METRIC_IGNITION_ADVANCE)}
 };
 #define PAGE_COUNT (sizeof(pages) / sizeof(pages[0]))
 _Static_assert(PAGE_COUNT <= DASHBOARD_PAGE_DOTS, "one page dot per gauge page");
@@ -91,10 +97,40 @@ static int64_t max_age_ms(metric_id metric)
 {
     return metric == METRIC_BAROMETRIC || metric == METRIC_AMBIENT_TEMP ? 60000 : 5000;
 }
+/* Adaptive pages: once the vehicle has answered anything, hide pages whose
+ * main reading this ECU never provided. Until then every page is offered.
+ * Sample validity lasts for the whole vehicle session (cleared on disconnect). */
+static bool any_reading(void)
+{
+    for (unsigned m = 0; m < METRIC_COUNT; m++) if (data.samples[m].valid) return true;
+    return false;
+}
+static bool page_available(unsigned index)
+{
+    if (index == 0 || !any_reading()) return true;
+    metric_id m = pages[index].primary;
+    if (m == METRIC_BOOST) m = METRIC_MANIFOLD;
+    return data.samples[m].valid;
+}
+static unsigned step_page(unsigned from, int step)
+{
+    unsigned index = from;
+    for (unsigned i = 0; i < PAGE_COUNT; i++) {
+        index = (index + PAGE_COUNT + step) % PAGE_COUNT;
+        if (page_available(index)) return index;
+    }
+    return from;
+}
 static void show_page(int step)
 {
+    unsigned shown = 0, position = 0;
+    for (unsigned i = 0; i < PAGE_COUNT; i++) {
+        if (!page_available(i)) continue;
+        if (i == page) position = shown;
+        shown++;
+    }
     obd_transport_set_focus(pages[page].focus);
-    dashboard_show_page(&view, page, PAGE_COUNT, step);
+    dashboard_show_page(&view, position, shown, step);
     update_ui(NULL);
 }
 
@@ -108,12 +144,12 @@ static void retry_connection(lv_event_t *event)
     sync_obd();
     update_ui(NULL);
 }
-static void next_page(lv_event_t *event) { (void)event; page = (page + 1) % PAGE_COUNT; show_page(1); }
+static void next_page(lv_event_t *event) { (void)event; page = step_page(page, 1); show_page(1); }
 static void swipe_page(lv_event_t *event)
 {
     int step=dashboard_swipe_step(event);
     if(!step)return;
-    page=(page+PAGE_COUNT+step)%PAGE_COUNT;
+    page=step_page(page,step);
     show_page(step);
 }
 /* Long press on the gauge starts new peak/low records. */
@@ -257,11 +293,14 @@ static void accel_clear(lv_event_t *event)
 static void format_value(char *text, size_t size, metric_id metric, double value)
 {
     if (metric == METRIC_VOLTAGE) snprintf(text, size, "%.2f", value);
+    else if (metric == METRIC_ENGINE_LOAD || metric == METRIC_THROTTLE_POSITION ||
+             metric == METRIC_IGNITION_ADVANCE) snprintf(text, size, "%.1f", value);
     else if (metric == METRIC_BOOST) snprintf(text, size, "%.1f", value > -0.05 && value < 0.05 ? 0.0 : value);
     else snprintf(text, size, "%.0f", value);
 }
 static double arc_units(metric_id metric, double value)
 {
+    if (metric == METRIC_IGNITION_ADVANCE) return value + 64.0;
     return metric == METRIC_BOOST ? value * 100 : value;
 }
 static void render_readings(int64_t now_ms, cx_status state)

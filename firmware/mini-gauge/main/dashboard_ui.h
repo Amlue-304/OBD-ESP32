@@ -2,7 +2,7 @@
 #include "lvgl.h"
 #include <stdbool.h>
 void boot_ui_create(lv_obj_t *screen);
-enum { DASHBOARD_PAGE_DOTS = 7 };
+enum { DASHBOARD_PAGE_DOTS = 9 };
 typedef struct {
     lv_obj_t *screen, *title, *value, *unit, *detail, *mode, *status, *arc, *controls;
     lv_obj_t *band, *scale, *content, *divider, *peak, *peak_dot;
