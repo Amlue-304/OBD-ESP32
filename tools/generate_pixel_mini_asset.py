@@ -39,7 +39,7 @@ TC4 = {
     "spokes": 5,
     # (radius, width) of rim: an even-width spoke that flares into the rim at its foot.
     "spoke_profile": [(0.28, 0.19), (0.66, 0.19), (0.80, 0.205), (0.90, 0.245), (0.96, 0.30), (1.0, 0.345)],
-    "hub_radius": 0.42,
+    "hub_radius": 0.336,         # centre disc, of the rim radius
     "caliper": {"front": (138, 222), "rear": (-42, 42)},   # degrees, clockwise from +x
     "supersample": 8,
 }
