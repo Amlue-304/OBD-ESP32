@@ -312,7 +312,11 @@ static void dot_anim(void *dot,int32_t width)
 {
     dot_width(dot,width);
     dashboard_view *view=lv_obj_get_user_data(dot);
-    if(view)place_dots(view,DASHBOARD_PAGE_DOTS);
+    if(!view)return;
+    /* Centre only the dots shown for this vehicle; skipped pages are hidden. */
+    unsigned shown=0;
+    while(shown<DASHBOARD_PAGE_DOTS&&!lv_obj_has_flag(view->dots[shown],LV_OBJ_FLAG_HIDDEN))shown++;
+    place_dots(view,shown);
 }
 void dashboard_show_page(dashboard_view *view,unsigned index,unsigned count,int step)
 {
