@@ -189,10 +189,9 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
         lv_obj_has_flag(bt_label,LV_OBJ_FLAG_HIDDEN));
  save_ui("/tmp/mini-home-pixel.ppm");
  lv_obj_t *pixel=lv_obj_get_child(h,0);
- lv_obj_t *car=lv_obj_get_child(pixel,0);
- lv_obj_t *front_wheel=lv_obj_get_child(pixel,1),*rear_wheel=lv_obj_get_child(pixel,2);
- lv_obj_t *headlamp=lv_obj_get_child(pixel,3),*taillamp=lv_obj_get_child(pixel,4);
- lv_obj_t *exhaust=lv_obj_get_child(pixel,5);
+ lv_obj_t *exhaust=lv_obj_get_child(pixel,0),*car=lv_obj_get_child(pixel,1); /* Smoke behind the body. */
+ lv_obj_t *front_wheel=lv_obj_get_child(pixel,2),*rear_wheel=lv_obj_get_child(pixel,3);
+ lv_obj_t *headlamp=lv_obj_get_child(pixel,4),*taillamp=lv_obj_get_child(pixel,5);
  assert(lv_obj_get_child_count(pixel)==6); /* Only the car: no clock, no READY. */
  {lv_area_t b;lv_obj_get_coords(car,&b);
   assert(lv_area_get_width(&b)>=340&&abs((b.y1+b.y2)/2-233)<=12);
@@ -204,7 +203,7 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
  assert(!lv_obj_has_flag(exhaust,LV_OBJ_FLAG_HIDDEN));
  {lv_area_t pipe,car_box;lv_obj_get_coords(exhaust,&pipe);lv_obj_get_coords(car,&car_box);
-  assert(pipe.x1>car_box.x1+car_box.x2-car_box.x1-40&&pipe.y1>car_box.y1+60);} /* Puffs leave the tail. */
+  assert(pipe.x1>car_box.x2-20&&pipe.y1+40>car_box.y2-30);} /* Puffs leave the bottom of the rear bumper. */
  {const void *src=lv_image_get_src(front_wheel);int32_t car_y=lv_obj_get_y(car);
   bool bobbed=false;lv_refr_now(NULL);uint64_t before=rendered_pixels;
   for(int t=0;t<500;t+=20){pixel_home_animate(anim_start+t);

@@ -21,9 +21,11 @@ enum {
     BOB_PIXELS = 3,
     BOB_PERIOD_MS = 420, BOB_UP_MS = 120,
     WHEEL_FRAME_MS = 45, WHEEL_FRAME_MIN_MS = 25,
-    /* Puff area around the tail pipe, relative to the car's top-left corner. */
+    /* Puff area around the tail pipe, relative to the car's top-left corner. The JCW's
+     * pipes sit in the middle of the rear bumper, so in side view the smoke comes from
+     * under the back of the bumper, behind the body. */
     PIPE_X = 3, PIPE_Y = 40,
-    EXHAUST_X = S(306) - PIPE_X, EXHAUST_Y = S(114) - PIPE_Y, EXHAUST_W = 84, EXHAUST_H = 45,
+    EXHAUST_X = S(312) - PIPE_X, EXHAUST_Y = S(119) - PIPE_Y, EXHAUST_W = 84, EXHAUST_H = 45,
     /* Lamp patches: size and centre offset from the car's centre. */
     HEADLAMP_W = S(10), HEADLAMP_H = S(6), HEADLAMP_DX = S(-130), HEADLAMP_DY = S(3),
     TAILLAMP_W = S(6), TAILLAMP_H = S(17), TAILLAMP_DX = S(145), TAILLAMP_DY = S(5),
@@ -84,6 +86,8 @@ void pixel_home_create(lv_obj_t *parent)
     page = parent;
     lv_obj_set_style_bg_color(parent, lv_color_hex(0x07111c), 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
+    exhaust = plain(parent, EXHAUST_W, EXHAUST_H, 0, 0);
+    lv_obj_add_event_cb(exhaust, draw_exhaust, LV_EVENT_DRAW_MAIN_END, NULL);
     car = lv_image_create(parent);
     lv_image_set_src(car, &pixel_mini_car);
     lv_obj_align(car, LV_ALIGN_CENTER, CAR_X, CAR_Y);
@@ -102,8 +106,6 @@ void pixel_home_create(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(rear_light, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(front_light, lv_color_hex(0xffedb3), 0);
     lv_obj_set_style_bg_color(rear_light, lv_color_hex(0xff4650), 0);
-    exhaust = plain(parent, EXHAUST_W, EXHAUST_H, 0, 0);
-    lv_obj_add_event_cb(exhaust, draw_exhaust, LV_EVENT_DRAW_MAIN_END, NULL);
     place_body();
 }
 
