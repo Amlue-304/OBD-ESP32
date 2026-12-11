@@ -19,6 +19,7 @@ static void drag(lv_indev_t*i,int x,int y,int dx,int dy){
  pointer.state=LV_INDEV_STATE_RELEASED;lv_indev_read(i);
 }
 static void clicked(lv_event_t *e){(void)e;clicks++;}
+enum { BOB_PERIOD_TEST = 420, BOB_UP_TEST = 120 };  /* pixel_home.c body bounce */
 static unsigned last_background=99;
 static void report_background(unsigned i){last_background=i;}
 static uint16_t pixels[466*466];
@@ -204,31 +205,36 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
   const int32_t cx[]={b.x1,b.x2,b.x1,b.x2},cy[]={b.y1,b.y1,b.y2,b.y2};
   for(int i=0;i<4;i++)assert((cx[i]-233)*(cx[i]-233)+(cy[i]-233)*(cy[i]-233)<233*233);}
  puts("Pixel Home: car alone, large and inside the round screen");
- /* The scene always drives: wheels, lit lamps and exhaust, with or without OBD data. */
+ /* Lamps lit and exhaust idling at all times; wheels, body and scenery follow the speed. */
  assert(!lv_obj_has_flag(front_wheel,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(rear_wheel,LV_OBJ_FLAG_HIDDEN));
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
  assert(!lv_obj_has_flag(exhaust,LV_OBJ_FLAG_HIDDEN));
  {lv_area_t pipe,car_box;lv_obj_get_coords(exhaust,&pipe);lv_obj_get_coords(car,&car_box);
   assert(pipe.x1>car_box.x2-20&&pipe.y1+40>car_box.y2-30);} /* Puffs leave the bottom of the rear bumper. */
- {const void *src=lv_image_get_src(front_wheel);int32_t car_y=lv_obj_get_y(car);
+ lv_obj_t *lane=lv_obj_get_child(backdrop,(int32_t)lv_obj_get_child_count(backdrop)-1);
+ {const void *src=lv_image_get_src(front_wheel);int32_t car_y=lv_obj_get_y(car),lane_x=lv_image_get_offset_x(lane);
+  for(int t=0;t<600;t+=20)pixel_home_animate(anim_start+t);
+  assert(lv_image_get_src(front_wheel)==src&&lv_obj_get_y(car)==car_y&&lv_image_get_offset_x(lane)==lane_x);}
+ puts("Pixel Home: parked without speed, wheels and scenery hold still");
+ cs=CX_STREAMING;test_cx_enabled=test_obd_snapshot=true;test_speed=60;test_rpm=2000;
+ pixel_home_tick(anim_start+1000);
+ assert(lv_image_get_src(taillamp)==&pixel_mini_taillamp[0]); /* Running light while moving. */
+ {const void *src=lv_image_get_src(front_wheel);int32_t car_y=lv_obj_get_y(car),lane_x=lv_image_get_offset_x(lane);
   bool bobbed=false;lv_refr_now(NULL);uint64_t before=rendered_pixels;
-  for(int t=0;t<500;t+=20){pixel_home_animate(anim_start+t);
+  for(int t=1000;t<2500;t+=20){pixel_home_animate(anim_start+t);
    if(lv_obj_get_y(car)!=car_y)bobbed=true;}
   lv_obj_update_layout(pixel);lv_refr_now(NULL);
   assert(lv_image_get_src(front_wheel)!=src&&bobbed&&rendered_pixels>before);
-  pixel_home_animate(anim_start+520);lv_refr_now(NULL);before=rendered_pixels;
-  pixel_home_animate(anim_start+580);lv_refr_now(NULL);
-  assert(rendered_pixels>before&&rendered_pixels-before<466U*466/3);} /* Wheels, puffs, body: not the screen. */
+  assert(lv_image_get_offset_x(lane)!=lane_x);
+  /* A frame between two body bounces: wheels, puffs and the moving scenery only. */
+  int64_t f0=anim_start+2520-(anim_start+2520)%BOB_PERIOD_TEST+BOB_UP_TEST+20;
+  pixel_home_animate(f0);lv_refr_now(NULL);before=rendered_pixels;
+  pixel_home_animate(f0+40);lv_refr_now(NULL);
+  assert(rendered_pixels>before&&rendered_pixels-before<466U*466/3);} /* Not the whole screen. */
+ puts("Pixel Home: driving at 60 km/h turns the wheels and scrolls the road");
+ save_ui("/tmp/mini-home-moving.ppm");
  for(unsigned i=0;i<lv_obj_get_child_count(pixel);i++)
   assert(!lv_obj_check_type(lv_obj_get_child(pixel,i),&lv_label_class));
- cs=CX_STREAMING;test_cx_enabled=test_obd_snapshot=true;test_speed=test_rpm=0;
- pixel_home_tick(anim_start+1000);
- assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(taillamp,LV_OBJ_FLAG_HIDDEN));
- test_rpm=850;pixel_home_tick(anim_start+2000);
- test_speed=42;pixel_home_tick(anim_start+3000);
- assert(lv_image_get_src(taillamp)==&pixel_mini_taillamp[0]); /* Running light while moving. */
- pixel_home_animate(anim_start+3000);lv_obj_update_layout(pixel);
- save_ui("/tmp/mini-home-moving.ppm");
  test_obd_snapshot=false;pixel_home_tick(anim_start+4000);
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
  test_obd_snapshot=true;test_speed=test_rpm=0;pixel_home_tick(anim_start+5000);
@@ -251,10 +257,12 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  /* OBD_TEST_GIF=1 records the animated home, every background, into the artifacts for a preview GIF. */
  {const char *gif=getenv("OBD_TEST_GIF");
   int64_t t=anim_start+10000;
+  if(gif){test_obd_snapshot=true;test_speed=60;test_rpm=2000;pixel_home_tick(t);}
   if(gif)for(unsigned b=0;b<PIXEL_BACKGROUND_COUNT;b++){
    pixel_home_set_background(b);
    for(int f=0;f<100;f++){pixel_home_animate(t+=40);lv_obj_update_layout(pixel);
     char path[64];snprintf(path,sizeof path,"/tmp/frame-%u-%03d.ppm",b,f);save_ui(path);}}
+  if(gif){test_obd_snapshot=false;pixel_home_tick(t+1000);}
   pixel_home_set_background(0);}
  drag(input,150,200,160,0);assert(!home_ui_pixel_visible()&&clicks==0);
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));

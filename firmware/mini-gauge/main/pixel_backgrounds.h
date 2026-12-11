@@ -9,12 +9,12 @@ enum {
     PIXEL_BACKGROUND_SNOW,
     PIXEL_BACKGROUND_COUNT
 };
-enum { PIXEL_BACKGROUND_ROAD_TOP = 294 };
+enum { PIXEL_BACKGROUND_ROAD_TOP = 246 };
 
 typedef struct {
     lv_image_dsc_t image;   /* tiles horizontally */
     int16_t y;              /* screen row of its top edge */
-    uint16_t speed;         /* scroll speed in 1/1000 px per ms at cruising pace */
+    uint16_t speed;         /* scroll speed in 1/1000 px per ms at 60 km/h */
     uint16_t period;        /* 0: tiles across the screen; else one copy every period px */
 } pixel_background_layer_t;
 

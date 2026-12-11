@@ -16,12 +16,13 @@ static lv_obj_t *wheels[2];
 static bool moving;
 static unsigned wheel_frame;
 static int bob;
-static double speed_kmh;
+static double speed_kmh, shown_kmh;   /* OBD speed, and the eased speed the scene shows */
+static int64_t last_animate_ms = -1;
 static int64_t last_sample_ms = -1000, last_frame_ms, exhaust_ms;
 
-/* The home is just the car, always driving: wheels turn, lamps are lit, the body
- * rides on its springs and exhaust puffs leave the tail pipe. Real speed only makes
- * the wheels faster. The car sits a little left of centre so the smoke stays on screen. */
+/* The home is the car on the road. Lamps stay lit and the exhaust idles; the
+ * wheels, the body's bounce and the scenery follow the real OBD speed, eased so
+ * the pace changes smoothly. Without speed data the car is parked. The car sits a little left of centre so the smoke stays on screen. */
 #define S(v) ((v) * PIXEL_MINI_SCALE_PERCENT / 100)   /* sizes measured on the 138 px car */
 enum {
     CAR_X = -14, CAR_Y = 4,
@@ -202,24 +203,33 @@ void pixel_home_animate(int64_t now_ms)
 {
     if(!page || lv_screen_active() != lv_obj_get_screen(page) ||
        lv_obj_has_flag(page, LV_OBJ_FLAG_HIDDEN)) return;
-    /* Faster than walking pace at any speed; quicker still above 60 km/h. */
-    int frame_ms = speed_kmh > 60.0 ? (int)(WHEEL_FRAME_MS * 60.0 / speed_kmh) : WHEEL_FRAME_MS;
-    if(frame_ms < WHEEL_FRAME_MIN_MS) frame_ms = WHEEL_FRAME_MIN_MS;
-    if(now_ms-last_frame_ms >= frame_ms) {
-        last_frame_ms=now_ms;
-        /* Driving left: the wheels turn anticlockwise, so the frames run backwards. */
-        wheel_frame=(wheel_frame+PIXEL_MINI_WHEEL_FRAME_COUNT-1)%PIXEL_MINI_WHEEL_FRAME_COUNT;
-        for(int i=0;i<2;i++)lv_image_set_src(wheels[i],&pixel_mini_wheels[i][wheel_frame]);
+    int64_t dt = last_animate_ms < 0 ? 0 : now_ms - last_animate_ms;
+    if (dt < 0 || dt > 1000) dt = 0;
+    last_animate_ms = now_ms;
+    /* Ease towards the sampled speed (about half a second) so the scene speeds up
+     * and slows down like the car rather than jumping once a second. */
+    shown_kmh += (speed_kmh - shown_kmh) * (dt > 500 ? 1.0 : (double)dt / 500.0);
+    if (shown_kmh < 0.5 && speed_kmh < 0.5) shown_kmh = 0;
+    if (shown_kmh >= 0.5) {
+        /* One wheel frame every 45 ms at 60 km/h, proportionally slower below. */
+        int frame_ms = (int)(WHEEL_FRAME_MS * 60.0 / shown_kmh);
+        if (frame_ms < WHEEL_FRAME_MIN_MS) frame_ms = WHEEL_FRAME_MIN_MS;
+        if (now_ms - last_frame_ms >= frame_ms) {
+            last_frame_ms = now_ms;
+            /* Driving left: the wheels turn anticlockwise, so the frames run backwards. */
+            wheel_frame = (wheel_frame + PIXEL_MINI_WHEEL_FRAME_COUNT - 1) % PIXEL_MINI_WHEEL_FRAME_COUNT;
+            for (int i = 0; i < 2; i++) lv_image_set_src(wheels[i], &pixel_mini_wheels[i][wheel_frame]);
+        }
     }
-    int up = (now_ms % BOB_PERIOD_MS) < BOB_UP_MS ? BOB_PIXELS : 0;
-    if(up != bob) { bob = up; place_body(); }
+    /* The body rides the road only while moving; parked, it sits still. */
+    int up = shown_kmh >= 3.0 && (now_ms % BOB_PERIOD_MS) < BOB_UP_MS ? BOB_PIXELS : 0;
+    if (up != bob) { bob = up; place_body(); }
     exhaust_ms = now_ms;
     lv_obj_invalidate(exhaust);
     if (last_scroll_ms < 0) last_scroll_ms = now_ms;
     if (now_ms - last_scroll_ms >= SCROLL_FRAME_MS) {
-        /* Scenery runs at cruising pace, faster with the real speed above 60 km/h. */
-        double pace = speed_kmh > 60.0 ? speed_kmh / 60.0 : 1.0;
-        travel += (double)(now_ms - last_scroll_ms) * pace;
+        /* Layer speeds are set for 60 km/h; the scenery moves in proportion. */
+        travel += (double)(now_ms - last_scroll_ms) * shown_kmh / 60.0;
         last_scroll_ms = now_ms;
         scroll_scenery();
     }
