@@ -1,10 +1,17 @@
 #include "pixel_home.h"
 #include "cx_ble.h"
 #include "obd_transport.h"
+#include "pixel_backgrounds.h"
 #include "pixel_mini_car.h"
 #include "telemetry.h"
+#include <stdlib.h>
 
-static lv_obj_t *page, *front_light, *rear_light, *car, *exhaust;
+static lv_obj_t *page, *front_light, *rear_light, *car, *exhaust, *backdrop;
+static unsigned background;
+static void (*background_changed)(unsigned);
+static lv_point_t press_point;
+static double travel;                  /* scenery travel in ms at cruising pace */
+static int64_t last_scroll_ms = -1;
 static lv_obj_t *wheels[2];
 static bool moving;
 static unsigned wheel_frame;
@@ -27,6 +34,8 @@ enum {
     PIPE_X = 3, PIPE_Y = 40,
     EXHAUST_X = S(312) - PIPE_X, EXHAUST_Y = S(119) - PIPE_Y, EXHAUST_W = 84, EXHAUST_H = 45,
     PUFFS = 5, PUFF_LIFE_MS = 1000, PUFF_BLOCK = 3,
+    SCROLL_FRAME_MS = 40,              /* scenery moves at 25 fps */
+    TAP_SLOP = 16,                     /* a press that moves further is a swipe */
 };
 
 static lv_obj_t *plain(lv_obj_t *parent, int width, int height, int x, int y)
@@ -39,33 +48,26 @@ static lv_obj_t *plain(lv_obj_t *parent, int width, int height, int x, int y)
     return object;
 }
 
-static void block(lv_layer_t *layer, lv_area_t area, uint32_t color, int radius)
-{
-    lv_draw_rect_dsc_t draw;
-    lv_draw_rect_dsc_init(&draw);
-    draw.bg_color = lv_color_hex(color);
-    draw.bg_opa = LV_OPA_COVER;
-    draw.radius = radius;
-    lv_draw_rect(layer, &draw, &area);
-}
-
 static void draw_exhaust(lv_event_t *event)
 {
     lv_area_t bounds;
     lv_obj_get_coords(exhaust, &bounds);
     lv_layer_t *layer = lv_event_get_layer(event);
-    lv_color_t smoke = lv_color_hex(0xd4dde6), sky = lv_color_hex(0x07111c);
+    lv_draw_rect_dsc_t draw;
+    lv_draw_rect_dsc_init(&draw);
+    draw.bg_color = lv_color_hex(0xd4dde6);
     for (int i = 0; i < PUFFS; i++) {
         int age = (int)((exhaust_ms + i * PUFF_LIFE_MS / PUFFS) % PUFF_LIFE_MS);
         int t = age * 100 / PUFF_LIFE_MS;                       /* 0..99 */
         int r = 1 + t * 4 / 100;                                /* radius in blocks */
         int cx = bounds.x1 + PIPE_X + t * (EXHAUST_W - 24) / 100 + (i & 1) * PUFF_BLOCK;
         int cy = bounds.y1 + PIPE_Y - t * 22 / 100 - (i % 3) * PUFF_BLOCK;
-        uint32_t c = lv_color_to_u32(lv_color_mix(sky, smoke, (uint8_t)(t * 230 / 100))) & 0xffffff;
+        draw.bg_opa = (lv_opa_t)(230 - t * 200 / 100);       /* fades over any background */
         for (int by = -r; by <= r; by++) for (int bx = -r; bx <= r; bx++) {
             if (bx * bx + by * by > r * r) continue;
             int x = cx + bx * PUFF_BLOCK, y = cy + by * PUFF_BLOCK;
-            block(layer, (lv_area_t){x, y, x + PUFF_BLOCK - 1, y + PUFF_BLOCK - 1}, c, 0);
+            lv_area_t area = {x, y, x + PUFF_BLOCK - 1, y + PUFF_BLOCK - 1};
+            lv_draw_rect(layer, &draw, &area);
         }
     }
 }
@@ -78,11 +80,97 @@ static void place_body(void)
     lv_obj_align_to(exhaust, car, LV_ALIGN_TOP_LEFT, EXHAUST_X, EXHAUST_Y);
 }
 
+/* Background: sky gradient as a style, scenery layers as images that scroll at
+ * their own speed behind the car (parallax). A tiled layer shifts its image
+ * offset; a layer with a period is a row of small copies that move, so only the
+ * copies redraw. */
+enum { MAX_SCENERY = 16 };
+static lv_obj_t *scenery[MAX_SCENERY];
+static uint8_t scenery_layer[MAX_SCENERY], scenery_copy[MAX_SCENERY];
+static unsigned scenery_count;
+
+static void scroll_scenery(void)
+{
+    const pixel_background_t *bg = &pixel_backgrounds[background];
+    for (unsigned i = 0; i < scenery_count; i++) {
+        const pixel_background_layer_t *l = &bg->layers[scenery_layer[i]];
+        if (!l->speed) continue;
+        int64_t moved = (int64_t)(travel * l->speed / 1000);
+        if (!l->period) {
+            int32_t offset = -(int32_t)(moved % (int32_t)l->image.header.w);
+            if (lv_image_get_offset_x(scenery[i]) != offset) lv_image_set_offset_x(scenery[i], offset);
+        } else {
+            int32_t x = (int32_t)(scenery_copy[i] * l->period) - (int32_t)(moved % l->period);
+            if (lv_obj_get_x(scenery[i]) != x) lv_obj_set_x(scenery[i], x);
+        }
+    }
+}
+
+static void show_background(void)
+{
+    const pixel_background_t *bg = &pixel_backgrounds[background];
+    lv_obj_set_style_bg_color(page, lv_color_hex(bg->sky_top), 0);
+    lv_obj_set_style_bg_grad_color(page, lv_color_hex(bg->sky_bottom), 0);
+    lv_obj_set_style_bg_grad_dir(page, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_main_stop(page, 0, 0);
+    lv_obj_set_style_bg_grad_stop(page, PIXEL_BACKGROUND_ROAD_TOP * 255 / 466, 0);
+    lv_obj_clean(backdrop);
+    scenery_count = 0;
+    for (unsigned n = 0; n < bg->layer_count; n++) {
+        const pixel_background_layer_t *l = &bg->layers[n];
+        unsigned copies = l->period && l->speed ? 466 / l->period + 2 : 1;
+        for (unsigned c = 0; c < copies && scenery_count < MAX_SCENERY; c++) {
+            lv_obj_t *o = lv_image_create(backdrop);
+            lv_image_set_src(o, &l->image);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            if (!l->period) {                        /* tiles across the whole screen */
+                lv_image_set_inner_align(o, LV_IMAGE_ALIGN_TILE);
+                lv_obj_set_size(o, 466, (int32_t)l->image.header.h);
+                lv_obj_set_pos(o, 0, l->y);
+            } else if (!l->speed) {                  /* a fixed object such as the sun */
+                lv_obj_align(o, LV_ALIGN_TOP_MID, 0, l->y);
+            } else {
+                lv_obj_set_pos(o, (int32_t)(c * l->period), l->y);
+            }
+            scenery[scenery_count] = o;
+            scenery_layer[scenery_count] = (uint8_t)n;
+            scenery_copy[scenery_count++] = (uint8_t)c;
+        }
+    }
+    scroll_scenery();
+}
+
+static void background_press(lv_event_t *event)
+{
+    lv_indev_t *input = lv_indev_active();
+    if (!input) return;
+    lv_point_t point;
+    lv_indev_get_point(input, &point);
+    if (lv_event_get_code(event) == LV_EVENT_PRESSED) { press_point = point; return; }
+    if (abs(point.x - press_point.x) > TAP_SLOP || abs(point.y - press_point.y) > TAP_SLOP) return;
+    pixel_home_set_background((background + 1) % PIXEL_BACKGROUND_COUNT);
+    if (background_changed) background_changed(background);
+}
+
+void pixel_home_set_background(unsigned index)
+{
+    background = index < PIXEL_BACKGROUND_COUNT ? index : 0;
+    if (backdrop) show_background();
+}
+
+unsigned pixel_home_background(void) { return background; }
+
+void pixel_home_on_background_change(void (*changed)(unsigned)) { background_changed = changed; }
+
 void pixel_home_create(lv_obj_t *parent)
 {
     page = parent;
-    lv_obj_set_style_bg_color(parent, lv_color_hex(0x07111c), 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
+    /* A tap on the scene switches the background; swipes still change pages. */
+    lv_obj_add_flag(parent, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(parent, background_press, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(parent, background_press, LV_EVENT_SHORT_CLICKED, NULL);
+    backdrop = plain(parent, 466, 466, 0, 0);
     exhaust = plain(parent, EXHAUST_W, EXHAUST_H, 0, 0);
     lv_obj_add_event_cb(exhaust, draw_exhaust, LV_EVENT_DRAW_MAIN_END, NULL);
     car = lv_image_create(parent);
@@ -106,6 +194,7 @@ void pixel_home_create(lv_obj_t *parent)
     lv_obj_remove_flag(front_light, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(rear_light, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     place_body();
+    show_background();
 }
 
 void pixel_home_animate(int64_t now_ms)
@@ -124,6 +213,14 @@ void pixel_home_animate(int64_t now_ms)
     if(up != bob) { bob = up; place_body(); }
     exhaust_ms = now_ms;
     lv_obj_invalidate(exhaust);
+    if (last_scroll_ms < 0) last_scroll_ms = now_ms;
+    if (now_ms - last_scroll_ms >= SCROLL_FRAME_MS) {
+        /* Scenery runs at cruising pace, faster with the real speed above 60 km/h. */
+        double pace = speed_kmh > 60.0 ? speed_kmh / 60.0 : 1.0;
+        travel += (double)(now_ms - last_scroll_ms) * pace;
+        last_scroll_ms = now_ms;
+        scroll_scenery();
+    }
 }
 
 void pixel_home_tick(int64_t now_ms)

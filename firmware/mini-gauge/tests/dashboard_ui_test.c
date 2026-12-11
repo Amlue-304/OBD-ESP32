@@ -6,6 +6,7 @@
 #include "dashboard_ui.h"
 #include "pixel_home.h"
 #include "pixel_mini_car.h"
+#include "pixel_backgrounds.h"
 #include "accel_ui.h"
 #include <stdlib.h>
 static unsigned clicks,swipe_page_index,swipes;
@@ -18,6 +19,8 @@ static void drag(lv_indev_t*i,int x,int y,int dx,int dy){
  pointer.state=LV_INDEV_STATE_RELEASED;lv_indev_read(i);
 }
 static void clicked(lv_event_t *e){(void)e;clicks++;}
+static unsigned last_background=99;
+static void report_background(unsigned i){last_background=i;}
 static uint16_t pixels[466*466];
 static unsigned rendered_stripes;
 static uint64_t rendered_pixels;
@@ -190,10 +193,12 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
         lv_obj_has_flag(bt_label,LV_OBJ_FLAG_HIDDEN));
  save_ui("/tmp/mini-home-pixel.ppm");
  lv_obj_t *pixel=lv_obj_get_child(h,0);
- lv_obj_t *exhaust=lv_obj_get_child(pixel,0),*car=lv_obj_get_child(pixel,1); /* Smoke behind the body. */
- lv_obj_t *front_wheel=lv_obj_get_child(pixel,2),*rear_wheel=lv_obj_get_child(pixel,3);
- lv_obj_t *headlamp=lv_obj_get_child(pixel,4),*taillamp=lv_obj_get_child(pixel,5);
- assert(lv_obj_get_child_count(pixel)==6); /* Only the car: no clock, no READY. */
+ lv_obj_t *backdrop=lv_obj_get_child(pixel,0);  /* Scenery behind everything. */
+ lv_obj_t *exhaust=lv_obj_get_child(pixel,1),*car=lv_obj_get_child(pixel,2); /* Smoke behind the body. */
+ lv_obj_t *front_wheel=lv_obj_get_child(pixel,3),*rear_wheel=lv_obj_get_child(pixel,4);
+ lv_obj_t *headlamp=lv_obj_get_child(pixel,5),*taillamp=lv_obj_get_child(pixel,6);
+ assert(lv_obj_get_child_count(pixel)==7); /* Scenery and the car: no clock, no READY. */
+ assert(pixel_home_background()==0&&lv_obj_get_child_count(backdrop)>=4);
  {lv_area_t b;lv_obj_get_coords(car,&b);
   assert(lv_area_get_width(&b)>=340&&abs((b.y1+b.y2)/2-233)<=12);
   const int32_t cx[]={b.x1,b.x2,b.x1,b.x2},cy[]={b.y1,b.y1,b.y2,b.y2};
@@ -232,6 +237,17 @@ int main(void){assert(device_regression_main()==0);power_notice_hide(NULL);lv_di
  assert(lv_image_get_src(headlamp)==&pixel_mini_headlamp);
  test_obd_snapshot=false;pixel_home_tick(anim_start+6000);
  assert(!lv_obj_has_flag(headlamp,LV_OBJ_FLAG_HIDDEN));
+ /* A tap on the scene cycles the backgrounds and reports the choice; a swipe does not. */
+ {
+  pixel_home_on_background_change(report_background);
+  for(unsigned n=1;n<=PIXEL_BACKGROUND_COUNT;n++){
+   drag(input,233,120,0,0);
+   assert(pixel_home_background()==n%PIXEL_BACKGROUND_COUNT&&last_background==n%PIXEL_BACKGROUND_COUNT);
+   assert(home_ui_pixel_visible()&&clicks==0&&lv_obj_get_child_count(backdrop)>=2);
+   lv_obj_update_layout(pixel);
+   if(n<PIXEL_BACKGROUND_COUNT){char path[64];snprintf(path,sizeof path,"/tmp/mini-home-background-%u.ppm",n);save_ui(path);}
+  }
+  }
  drag(input,150,200,160,0);assert(!home_ui_pixel_visible()&&clicks==0);
  assert(!lv_obj_has_flag(power_label,LV_OBJ_FLAG_HIDDEN));
  unsigned home_buttons=0;

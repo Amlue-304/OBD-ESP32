@@ -15,6 +15,7 @@
 #include "obd_runtime.h"
 #include "obd_session.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 #include "screen_care.h"
 #include "fuel_calibration.h"
 #include "fuel_tracker.h"
@@ -390,6 +391,25 @@ static void update_home_dial(int64_t now_ms)
         state==CX_SCANNING||state==CX_CANDIDATE?"正在搜索":"未连接";
     home_ui_vehicle(status,false,0);
 }
+/* The home background the user picked by tapping the scene survives restarts. */
+static void save_home_background(unsigned index)
+{
+    nvs_handle_t handle;
+    if(nvs_open("gauge_ui",NVS_READWRITE,&handle)!=ESP_OK) return;
+    if(nvs_set_u8(handle,"home_bg",(uint8_t)index)==ESP_OK) nvs_commit(handle);
+    nvs_close(handle);
+}
+static void restore_home_background(void)
+{
+    nvs_handle_t handle;
+    uint8_t index=0;
+    if(nvs_open("gauge_ui",NVS_READONLY,&handle)==ESP_OK){
+        if(nvs_get_u8(handle,"home_bg",&index)!=ESP_OK) index=0;
+        nvs_close(handle);
+    }
+    pixel_home_set_background(index);
+    pixel_home_on_background_change(save_home_background);
+}
 static void animate_home(lv_timer_t *timer)
 {
     (void)timer;
@@ -551,6 +571,7 @@ void app_main(void)
     lv_timer_create(accel_refresh,ACCEL_REFRESH_MS,NULL);
     maze_screen=maze_ui_create(go_home);
     home_screen=home_ui_create(open_gauge,open_accel,open_settings,open_maze);
+    restore_home_background();
     device_services_init(home_screen);
     device_services_home_page_changed(home_ui_pixel_visible());
     device_idle_register_obd_screen(gauge_screen, go_home);
