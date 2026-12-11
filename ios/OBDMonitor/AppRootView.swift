@@ -62,6 +62,10 @@ struct AppRootView: View {
             RoundModuleView(model: round)
         }
         .onReceive(connection.$fuelGarage) { garage in round.setFuelPacket(garage.roundDisplayPacket) }
+        .onAppear {
+            round.fuelLogCursor = { [connection] in connection.fuelGarage.displayRunCursor ?? 1 }
+            round.onFuelLogPage = { [connection] page in connection.ingestFuelLog(page) }
+        }
     }
 
     private func openRound() {

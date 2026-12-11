@@ -47,7 +47,9 @@ static void test_kline(void)
     start_kline(&s, &t, "86 F1 12 41 00 00 10 00 00 DA\r>", "A4\r>");
     assert(s.protocol == OBD_PROTOCOL_KWP_SLOW);
     run_mode(&s, &t, OBD_POLL_HOME, "010C", "84 F1 12 41 0C 1A F8 E6\r>");
-    assert(obd_session_active(&s) && !obd_session_next_for_mode(&s, OBD_POLL_SPEED));
+    /* Only RPM is supported here: every background slot falls through to it. */
+    run_mode(&s, &t, OBD_POLL_SPEED, "010C", "84 F1 12 41 0C 1A F8 E6\r>");
+    assert(obd_session_active(&s));
     assert(!s.failed && t.samples[METRIC_RPM].value == 1726);
 
     start_kline(&s, &t, "80 F1 12 06 41 00 00 10 00 00 DA\r>", "5\r>");
@@ -83,8 +85,11 @@ int main(void) {
  run_mode(&s,&t,OBD_POLL_HOME,"010D","7E8 03 41 0D 2A\r>");
  run_mode(&s,&t,OBD_POLL_HOME,"010C","7E8 04 41 0C 00 00\r>");
  run_mode(&s,&t,OBD_POLL_HOME,"010D","7E8 03 41 0D 2A\r>");
+ /* Background polling also feeds the fuel log: MAP, fuel level and IAT. */
+ static const char *const background[]={"010D","010C","010D","010B","010D","010C","010D","012F",
+   "010D","010C","010D","010B","010D","010C","010D","010F","010D"};
  s.cursor=0;
- for(int i=0;i<4;i++)run_mode(&s,&t,OBD_POLL_SPEED,"010D","7E8 03 41 0D 2A\r>");
+ for(unsigned i=0;i<sizeof(background)/sizeof(background[0]);i++)run_mode(&s,&t,OBD_POLL_SPEED,background[i],"NO DATA\r>");
  assert(obd_session_next_for_mode(&s,OBD_POLL_OFF)==NULL&&!s.failed);
  /* The visible page gets two of every three requests; the rest rotate. */
  static const char *const rpm_page[]={"010C","010C","010D","010C","010C","0105","010C","010C","015C"};

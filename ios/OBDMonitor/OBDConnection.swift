@@ -128,6 +128,13 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
         fuelGarage.save()
     }
 
+    /// One page of the display's engine-run log; true while more remain.
+    func ingestFuelLog(_ page: FuelLogPage) -> Bool {
+        let more = fuelGarage.ingest(page)
+        fuelGarage.save()
+        return more
+    }
+
     @discardableResult func rememberFuelBefore(_ manualRawPercent: Double? = nil) -> Bool {
         guard let raw = rawFuelPercent ?? manualRawPercent, raw.isFinite, (0...100).contains(raw) else { return false }
         fuelGarage.updateActive { $0.rememberBefore(raw, at: Date()) }

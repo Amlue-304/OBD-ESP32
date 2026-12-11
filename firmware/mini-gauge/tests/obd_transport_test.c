@@ -76,10 +76,13 @@ int main(void)
  assert(atomic_load(&writes)==paused_writes&&!atomic_load(&aborts));
  assert(obd_transport_snapshot(&values)&&values.samples[METRIC_SPEED].timestamp_ms>=previous_speed);
  obd_transport_set_mode(OBD_POLL_SPEED);
- int rpm_before=atomic_load(&rpm_writes);
- for(int i=0;i<150&&atomic_load(&speed_writes)<3;i++)pause_ms(10);
- assert(atomic_load(&speed_writes)>=3&&atomic_load(&automatic_searches)==setup_before);
- pause_ms(250);assert(atomic_load(&rpm_writes)==rpm_before&&!atomic_load(&other_metric_writes));
+ int speed_before=atomic_load(&speed_writes);
+ /* Background polling sends one request a second: step the clock. */
+ for(int i=0;i<150&&atomic_load(&speed_writes)<speed_before+3;i++){test_advance_clock(1000000);pause_ms(10);}
+ assert(atomic_load(&speed_writes)>=speed_before+3&&atomic_load(&automatic_searches)==setup_before);
+ /* The background rotation also asks for the fuel-log PIDs (MAP first). */
+ for(int i=0;i<150&&!atomic_load(&other_metric_writes);i++){test_advance_clock(1000000);pause_ms(10);}
+ assert(atomic_load(&other_metric_writes)&&!atomic_load(&aborts));
  obd_transport_set_polling(true);got=false;
  for(int i=0;i<150;i++){pause_ms(10);if(obd_transport_snapshot(&values) && values.samples[METRIC_COOLANT].valid){got=true;break;}}
  assert(got && atomic_load(&streaming));assert(values.samples[METRIC_RPM].value==1726);

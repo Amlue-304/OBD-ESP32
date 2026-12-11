@@ -65,8 +65,12 @@ const char *obd_session_next_for_mode(obd_session *s, obd_poll_mode mode)
     else if (s->phase == ACTIVE) {
         if (mode == OBD_POLL_OFF) return NULL;
         if (mode == OBD_POLL_SPEED || mode == OBD_POLL_HOME) {
-            static const unsigned background[] = {1, 0}; /* Speed, then RPM on Home. */
-            unsigned count = mode == OBD_POLL_SPEED ? 1 : 2;
+            /* One request a second: speed every 2 s and RPM every 4 s for the
+             * Home dial and trip distance; manifold pressure, fuel level and
+             * intake temperature feed the automatic fuel log. Unsupported
+             * PIDs fall through to the next slot. */
+            static const unsigned background[] = {1, 0, 1, 9, 1, 0, 1, 15, 1, 0, 1, 9, 1, 0, 1, 7};
+            unsigned count = sizeof(background) / sizeof(background[0]);
             for (unsigned n=0; n<count; n++) {
                 unsigned i = background[s->cursor++ % count];
                 if (supported(s, requests[i].pid)) { s->pending_pid = (int)i; cmd = requests[i].command; break; }

@@ -112,7 +112,7 @@ def main():
               '-o',OUT/'clock-sync'])
     run([OUT/'clock-sync'])
     run(base+['-pthread','-I'+str(FW/'tests/host'),FW/'tests/obd_transport_test.c',
-              FW/'tests/host/freertos_mock.c',FW/'main/obd_transport.c',*obd_sources,
+              FW/'tests/host/freertos_mock.c',FW/'main/obd_transport.c',FW/'main/fuel_tracker.c',*obd_sources,
               '-o',OUT/'obd-transport'])
     run([OUT/'obd-transport'])
     run(base[:1]+['-I'+str(FW/'tests/wifi_host')]+base[1:]+
@@ -121,6 +121,7 @@ def main():
     for name, files in {
       'device-state': ['tests/device_state_test.c','main/device_state.c'],
       'fuel-calibration': ['tests/fuel_calibration_test.c','main/fuel_calibration.c'],
+      'fuel-tracker': ['tests/fuel_tracker_test.c','main/fuel_tracker.c'],
       'accel-timer': ['tests/accel_timer_test.c','main/accel_timer.c','main/accel_records.c'],
     }.items():
         exe=OUT/name
