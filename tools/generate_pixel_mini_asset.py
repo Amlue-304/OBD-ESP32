@@ -39,7 +39,7 @@ TC4 = {
     "spokes": 5,
     # (radius, width) of rim: an even-width spoke that flares into the rim at its foot.
     "spoke_profile": [(0.28, 0.19), (0.66, 0.19), (0.80, 0.205), (0.90, 0.245), (0.96, 0.30), (1.0, 0.345)],
-    "hub_radius": 0.35,
+    "hub_radius": 0.42,
     "caliper": {"front": (138, 222), "rear": (-42, 42)},   # degrees, clockwise from +x
     "supersample": 8,
 }
@@ -95,10 +95,24 @@ def draw_tc4(cx: float, cy: float, rim: float, frame: int, side: str) -> Image.I
     phase = frame * WHEEL_STEP_DEG - 90
     light = radians(-135)
     reach = rim - 1.4
+    hub = TC4["hub_radius"] * rim
+
+    def dot(x, y, r, name):
+        d.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=names.index(name) + 1)
+
+    def square(x, y, size, name):                 # whole screen pixels keep tiny parts crisp
+        x0, y0 = int(x), int(y)
+        d.rectangle((x0 * k, y0 * k, (x0 + size) * k - 1, (y0 + size) * k - 1), fill=names.index(name) + 1)
+
+    # Centre disc outline first: it only stays visible in the gaps between spokes.
+    ring(hub + 0.9, "outline")
+    spokes = []
     for n in range(TC4["spokes"]):
         ang = radians(phase + n * step)
         ux, uy, nx, ny = cos(ang), sin(ang), -sin(ang), cos(ang)
-        prof = [(r * reach, wd * rim) for r, wd in TC4["spoke_profile"]]
+        # Root fillet: the spoke widens as it runs into the centre disc.
+        prof = [(hub * 0.7, hub * 1.15), (hub + 0.6, hub * 0.78), (hub + 2.2, TC4["spoke_profile"][0][1] * rim)]
+        prof += [(r * reach, wd * rim) for r, wd in TC4["spoke_profile"] if r * reach > hub + 2.2]
         left = [(cx + ux * r + nx * wd / 2, cy + uy * r + ny * wd / 2) for r, wd in prof]
         right = [(cx + ux * r - nx * wd / 2, cy + uy * r - ny * wd / 2) for r, wd in prof]
         mid = [(cx + ux * r, cy + uy * r) for r, _ in prof]
@@ -106,29 +120,25 @@ def draw_tc4(cx: float, cy: float, rim: float, frame: int, side: str) -> Image.I
         e = 0.9
         poly([(x + nx * e, y + ny * e) for x, y in left] +
              [(x - nx * e, y - ny * e) for x, y in right[::-1]], "outline")
+        spokes.append((left, right, mid, lit_left))
+    for left, right, mid, lit_left in spokes:
         poly(left + right[::-1], "bronze")
         poly((left if lit_left else right) + mid[::-1], "bronze_hi")
-    def dot(x, y, r, name):
-        d.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=names.index(name) + 1)
+    # The disc is one piece with the spokes: same bronze, no line between them.
+    ring(hub, "bronze")
+    ring(hub, "bronze_hi", 200, 290, inner=hub - 1.0)
 
-    # Centre: outlined hub face lit from the upper left, five lug nuts on their
-    # ring between the spokes, and a brass centre cap in a dark bore.
-    hub = TC4["hub_radius"] * rim
-    ring(hub + 0.9, "outline")
-    ring(hub, "bronze_dark")
-    ring(hub, "bronze_hi", 190, 300, inner=hub - 1.0)
-    ring(hub - 1.0, "bronze")
-
-    def square(x, y, size, name):                 # whole screen pixels keep tiny parts crisp
-        x0, y0 = int(x), int(y)
-        d.rectangle((x0 * k, y0 * k, (x0 + size) * k - 1, (y0 + size) * k - 1), fill=names.index(name) + 1)
-
+    # A smaller recessed ring inside the disc holds the five lug nuts and the hub cap.
+    pocket = hub * 0.66
+    ring(pocket + 0.8, "outline")
+    ring(pocket, "bronze_dark")
+    ring(pocket, "bronze", 20, 110, inner=pocket - 0.9)      # far wall of the recess catches light
     for n in range(TC4["spokes"]):
-        ang = radians(phase + (n + 0.5) * step)
-        lx, ly = cx + cos(ang) * hub * 0.58 - 1, cy + sin(ang) * hub * 0.58 - 1
-        square(lx, ly, 2, "nut")                  # lug nut
-        square(lx, ly, 1, "nut_hi")               # its lit corner
-    square(cx - 1.5, cy - 1.5, 3, "outline")      # bore
+        ang = radians(phase + n * step)                        # nuts line up with the spokes
+        lx, ly = cx + cos(ang) * pocket * 0.62 - 1, cy + sin(ang) * pocket * 0.62 - 1
+        square(lx, ly, 2, "nut")
+        square(lx, ly, 1, "nut_hi")
+    square(cx - 1.5, cy - 1.5, 3, "outline")      # axle bore
     square(cx - 1, cy - 1, 2, "cap")              # brass centre cap
     square(cx - 1, cy - 1, 1, "cap_hi")
 
