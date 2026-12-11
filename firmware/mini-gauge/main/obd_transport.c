@@ -3,6 +3,7 @@
 #include "obd.h"
 #include "cx_ble.h"
 #include "fuel_tracker.h"
+#include "fuel_calibration.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -94,6 +95,7 @@ static void clear_values(void)
         memcpy(kept, latest.extremes, sizeof(kept));
         telemetry_clear(&latest);
         memcpy(latest.extremes, kept, sizeof(kept));
+        fuel_calibration_set_session(false);
         xSemaphoreGive(value_lock);
     }
     /* Losing the adapter or the session ends the current engine run. */
@@ -150,6 +152,7 @@ static void worker(void *arg)
         if(mode!=active_mode){active_mode=mode;session.cursor=0;background_sent=false;}
         if (mode==OBD_POLL_OFF) {
             if (pending) { cx_ble_abort(current); current=none; clear_values(); }
+            else if (session_started) clear_values();
             session_started=false;
             continue;
         }
@@ -196,7 +199,10 @@ static void worker(void *arg)
                 ESP_LOGW("obd_transport","Vehicle search %u/3 deferred by %u ms",session.search_attempts,delay);
                 settle_until=now+delay;continue;
             }
-            if (obd_session_active(&session)) cx_ble_mark_streaming(current);
+            if (obd_session_active(&session)) {
+                fuel_calibration_set_session(true);
+                cx_ble_mark_streaming(current);
+            }
         }
         if (!pending) {
             /* Finish any response already in flight, then keep the BLE and OBD session idle. */
@@ -219,7 +225,7 @@ static void worker(void *arg)
             obd_response_reset(&response); pending=true; acked=completed=false;
             deadline=now+(active ? 5000 : 30000);
             sent_at=now;
-            if (active && session.protocol!=OBD_PROTOCOL_CAN11_500)
+            if (active && obd_protocol_is_kline(session.protocol))
                 next_kline_request=now+KLINE_REQUEST_INTERVAL_MS;
             if(active && mode!=OBD_POLL_FULL){last_background_request=now;background_sent=true;}
             if (n<=0 || (size_t)n>=sizeof(wire) || !cx_ble_write_command(current,write_handle,(const uint8_t *)wire,(size_t)n)) {

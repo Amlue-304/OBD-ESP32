@@ -8,6 +8,8 @@
 /* R9 v1: [82, 9, 1, enabled, count, raw-byte/percent pairs]. */
 typedef struct { uint8_t count, raw[4], percent[4]; } fuel_setting;
 static fuel_setting setting;
+static bool session_active, curve_bound;
+static uint32_t session_generation;
 static uint8_t last_raw;
 static int64_t last_sample_ms = -1;
 static atomic_flag setting_lock = ATOMIC_FLAG_INIT;
@@ -38,7 +40,20 @@ void fuel_calibration_init(void)
         nvs_close(handle);
     }
 #endif
-    lock(); setting = loaded; unlock();
+    lock(); setting = loaded; curve_bound = false; unlock();
+}
+
+void fuel_calibration_set_session(bool active)
+{
+    lock();
+    if (session_active != active) {
+        session_active = active;
+        session_generation++;
+        curve_bound = false;
+        last_sample_ms = -1;
+        last_raw = 0;
+    }
+    unlock();
 }
 
 bool fuel_calibration_receive(const uint8_t *packet, size_t length)
@@ -52,6 +67,9 @@ bool fuel_calibration_receive(const uint8_t *packet, size_t length)
         next.percent[i] = packet[6 + 2 * i];
     }
     if (!valid(&next)) return false;
+    lock();
+    uint32_t generation = session_generation;
+    unlock();
 #ifdef ESP_PLATFORM
     nvs_handle_t handle;
     if (nvs_open("fuel_cal", NVS_READWRITE, &handle) != ESP_OK) return false;
@@ -60,13 +78,16 @@ bool fuel_calibration_receive(const uint8_t *packet, size_t length)
     nvs_close(handle);
     if (rc != ESP_OK) return false;
 #endif
-    lock(); setting = next; unlock();
+    lock();
+    setting = next;
+    curve_bound = session_active && generation == session_generation;
+    unlock();
     return true;
 }
 
 bool fuel_calibration_active(void)
 {
-    lock(); bool active = setting.count > 0; unlock(); return active;
+    lock(); bool active = curve_bound && setting.count > 0; unlock(); return active;
 }
 
 void fuel_calibration_note_sample(double standard_pid_percent, int64_t sampled_ms)
@@ -74,7 +95,7 @@ void fuel_calibration_note_sample(double standard_pid_percent, int64_t sampled_m
     if (standard_pid_percent < 0 || standard_pid_percent > 100 || sampled_ms < 0) return;
     unsigned raw = (unsigned)(standard_pid_percent * 255.0 / 100.0 + 0.5);
     lock();
-    if (sampled_ms > last_sample_ms) { last_raw = raw; last_sample_ms = sampled_ms; }
+    if (session_active && sampled_ms > last_sample_ms) { last_raw = raw; last_sample_ms = sampled_ms; }
     unlock();
 }
 
@@ -96,8 +117,8 @@ void fuel_calibration_sample_packet(uint8_t out[7], int64_t now_ms)
 
 double fuel_calibration_display(double standard_pid_percent)
 {
-    lock(); fuel_setting value = setting; unlock();
-    if (!value.count) return standard_pid_percent;
+    lock(); fuel_setting value = setting; bool bound = curve_bound; unlock();
+    if (!bound || !value.count) return standard_pid_percent;
     double raw = standard_pid_percent * 255.0 / 100.0;
     double start_raw = 0, start_percent = 0;
     for (unsigned i = 0; i < value.count; i++) {

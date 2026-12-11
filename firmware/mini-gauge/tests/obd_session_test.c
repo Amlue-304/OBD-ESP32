@@ -29,7 +29,7 @@ static void test_kline(void)
     obd_session s;
     telemetry t;
     start_kline(&s, &t, "BUS INIT: OK\r48 6B 12 41 00 00 18 00 01 1F\r>", "ATDPN\rA3\r>");
-    assert(s.protocol == OBD_PROTOCOL_ISO9141 && s.ecu_source == 0x12);
+    assert(s.protocol == OBD_PROTOCOL_ISO9141 && s.ecu_count == 1 && s.ecus[0].address == 0x12);
     run(&s, &t, "0120", "48 6B 12 41 20 00 00 20 01 47\r>");
     run(&s, &t, "0140", "48 6B 12 41 40 04 00 00 00 4A\r>");
     run(&s, &t, "010C", "48 6B 13 41 0C 00 00 13\r48 6B 12 41 0C 1A F8 24\r>");
@@ -116,7 +116,7 @@ int main(void) {
  obd_session_start(&s); assert(obd_session_next(&s)); assert(!obd_session_reply(&s,"?\r>",&t,0)); assert(!obd_session_next(&s));
  obd_session_start(&s); for(int i=0;i<6;i++){assert(obd_session_next(&s));assert(obd_session_reply(&s,"OK\r>",&t,0));}
  assert(obd_session_next(&s)); assert(obd_session_reply(&s,"7E8 06 41 00 BE 3F A8 13\r>",&t,0));
- assert(obd_session_next(&s)); assert(!obd_session_reply(&s,"A7\r>",&t,0));
+ assert(obd_session_next(&s)); assert(!obd_session_reply(&s,"A8\r>",&t,0));
  obd_session_start(&s);
  for(int i=0;i<6;i++){assert(obd_session_next(&s));assert(obd_session_reply(&s,"OK\r>",&t,0));}
  assert(obd_session_next(&s)); assert(obd_session_reply(&s,"7E8 06 41 00 00 10 00 00\r>",&t,0));
@@ -147,7 +147,7 @@ int main(void) {
  for(int i=0;i<6;i++){assert(obd_session_next(&s));assert(obd_session_reply(&s,"OK\r>",&t,0));}
  run(&s,&t,"0100","NO DATA\r>");run(&s,&t,"ATDPN","A6\r>");assert(s.search_attempts==2);
  run(&s,&t,"ATSP0","OK\r>");run(&s,&t,"0100","NO DATA\r>");
- assert(!strcmp(obd_session_next(&s),"ATDPN"));assert(!obd_session_reply(&s,"A7\r>",&t,1000));
+ assert(!strcmp(obd_session_next(&s),"ATDPN"));assert(!obd_session_reply(&s,"A8\r>",&t,1000));
  test_kline();
  puts("OBD session checks passed");
 }

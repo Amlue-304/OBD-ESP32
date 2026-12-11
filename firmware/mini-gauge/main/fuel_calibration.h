@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 void fuel_calibration_init(void);
+/* The existing phone curve has no vehicle ID. Apply it only in the session that receives it. */
+void fuel_calibration_set_session(bool active);
 bool fuel_calibration_receive(const uint8_t *packet, size_t length);
 double fuel_calibration_display(double standard_pid_percent);
 bool fuel_calibration_active(void);

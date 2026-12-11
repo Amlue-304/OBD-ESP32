@@ -4,7 +4,8 @@
 
 typedef enum { METRIC_SPEED, METRIC_RPM, METRIC_COOLANT, METRIC_OIL,
     METRIC_INTAKE_TEMP, METRIC_MANIFOLD, METRIC_BAROMETRIC, METRIC_VOLTAGE,
-    METRIC_FUEL, METRIC_BOOST, METRIC_AMBIENT_TEMP, METRIC_COUNT } metric_id;
+    METRIC_FUEL, METRIC_BOOST, METRIC_AMBIENT_TEMP, METRIC_MASS_AIR_FLOW,
+    METRIC_ENGINE_LOAD, METRIC_THROTTLE_POSITION, METRIC_IGNITION_ADVANCE, METRIC_COUNT } metric_id;
 typedef struct { double value; int64_t timestamp_ms; bool valid; } metric_sample;
 /* Lowest and highest value seen since the last clear, including derived boost. */
 typedef struct { double min, max; bool valid; } metric_extremes;
