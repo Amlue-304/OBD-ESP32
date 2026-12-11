@@ -7,7 +7,8 @@ extern const lv_image_dsc_t pixel_mini_car;
 /* Wheel positions are relative to the top-left corner of pixel_mini_car. */
 enum {
     PIXEL_MINI_WHEEL_FRAME_COUNT = 4,
-    PIXEL_MINI_FRONT_WHEEL_X = 43, PIXEL_MINI_FRONT_WHEEL_Y = 85,
-    PIXEL_MINI_REAR_WHEEL_X = 238, PIXEL_MINI_REAR_WHEEL_Y = 85,
+    PIXEL_MINI_SCALE_PERCENT = 113,   /* car size against the first 138 px sprite */
+    PIXEL_MINI_FRONT_WHEEL_X = 49, PIXEL_MINI_FRONT_WHEEL_Y = 96,
+    PIXEL_MINI_REAR_WHEEL_X = 269, PIXEL_MINI_REAR_WHEEL_Y = 96,
 };
 extern const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT];

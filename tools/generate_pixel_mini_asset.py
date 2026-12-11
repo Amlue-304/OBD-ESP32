@@ -26,8 +26,8 @@ SOURCE_SIZE = (2172, 724)
 MIDDLE_START = 760
 MIDDLE_END = 1350
 MIDDLE_SCALE = 0.90
-HEIGHT = 138
-WHEEL_SIZE = 48
+HEIGHT = 156                 # the home shows only the car now
+WHEEL_SIZE = 54
 WHEEL_FRAMES = 4
 WHEEL_STEP_DEG = 18          # 4 x 18 deg = one 72 deg step of a five-spoke wheel
 # Wheels in the source picture: centre (x, y) and outer radius of the light rim, source pixels.
@@ -218,6 +218,7 @@ def main() -> None:
         '#include "lvgl.h"\n\nextern const lv_image_dsc_t pixel_mini_car;\n'
         "/* Wheel positions are relative to the top-left corner of pixel_mini_car. */\n"
         f"enum {{\n    PIXEL_MINI_WHEEL_FRAME_COUNT = {WHEEL_FRAMES},\n"
+        f"    PIXEL_MINI_SCALE_PERCENT = {round(HEIGHT * 100 / 138)},   /* car size against the first 138 px sprite */\n"
         f"    PIXEL_MINI_FRONT_WHEEL_X = {tops[0][0]}, PIXEL_MINI_FRONT_WHEEL_Y = {tops[0][1]},\n"
         f"    PIXEL_MINI_REAR_WHEEL_X = {tops[1][0]}, PIXEL_MINI_REAR_WHEEL_Y = {tops[1][1]},\n}};\n"
         "extern const lv_image_dsc_t pixel_mini_wheels[2][PIXEL_MINI_WHEEL_FRAME_COUNT];\n")
