@@ -67,10 +67,13 @@ struct DiagnosticFrame: Equatable {
 }
 
 /// Transport framing only. Service/PID interpretation belongs to data handlers.
-/// Current catalog fits ISO-TP single frames; multi-frame replies are not guessed.
 enum DiagnosticFrameDecoder {
-    static func frames(in raw: String, protocol wireProtocol: VehicleProtocol) -> [DiagnosticFrame] {
-        raw.uppercased().components(separatedBy: .newlines).compactMap { line in
+    static func frames(in raw: String, protocol wireProtocol: VehicleProtocol,
+                       reassembleCAN: Bool = false) -> [DiagnosticFrame] {
+        if reassembleCAN, wireProtocol.family == .can11 || wireProtocol.family == .can29 {
+            return canMessages(in: raw, extended: wireProtocol.family == .can29)
+        }
+        return raw.uppercased().components(separatedBy: .newlines).compactMap { line in
             let fields = line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
             switch wireProtocol.family {
             case .can11: return can(fields, extended: false)
@@ -86,7 +89,7 @@ enum DiagnosticFrameDecoder {
         return fields.map { UInt8($0, radix: 16)! }
     }
 
-    private static func can(_ fields: [String], extended: Bool) -> DiagnosticFrame? {
+    private static func canPacket(_ fields: [String], extended: Bool) -> (source: String, bytes: [UInt8])? {
         var fields = fields
         // Some adapters print a 29-bit header as four separate bytes.
         if extended, fields.count >= 5, fields.prefix(4).allSatisfy({ $0.count == 2 }) {
@@ -100,12 +103,65 @@ enum DiagnosticFrameDecoder {
                   dataFields.count - 1 == length else { return nil }
             dataFields.removeFirst()
         }
-        guard let data = bytes(dataFields), let pci = data.first,
-              data.count <= 8, pci > 0, pci <= 7, data.count >= Int(pci) + 1 else { return nil }
+        guard let data = bytes(dataFields), !data.isEmpty, data.count <= 8 else { return nil }
+        return (header, data)
+    }
+
+    private static func can(_ fields: [String], extended: Bool) -> DiagnosticFrame? {
+        guard let packet = canPacket(fields, extended: extended) else { return nil }
+        return singleFrame(source: packet.source, data: packet.bytes)
+    }
+
+    private static func singleFrame(source: String, data: [UInt8]) -> DiagnosticFrame? {
+        let pci = data[0]
+        guard pci > 0, pci <= 7, data.count >= Int(pci) + 1 else { return nil }
         let trailing = data.dropFirst(Int(pci) + 1)
         // With CAF1 replies are either trimmed or padded to a full CAN frame.
         guard trailing.isEmpty || data.count == 8 else { return nil }
-        return DiagnosticFrame(source: header, payload: Array(data.dropFirst().prefix(Int(pci))))
+        return DiagnosticFrame(source: source, payload: Array(data.dropFirst().prefix(Int(pci))))
+    }
+
+    private struct CANMessage {
+        let length: Int
+        var payload: [UInt8]
+        var sequence: UInt8 = 1
+    }
+
+    private static func canMessages(in raw: String, extended: Bool) -> [DiagnosticFrame] {
+        var messages: [DiagnosticFrame] = []
+        var inProgress: [String: CANMessage] = [:]
+        for line in raw.uppercased().components(separatedBy: .newlines) {
+            let fields = line.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            guard let (source, data) = canPacket(fields, extended: extended) else { continue }
+            let pci = data[0]
+            switch pci >> 4 {
+            case 0:
+                inProgress.removeValue(forKey: source)
+                if let message = singleFrame(source: source, data: data) { messages.append(message) }
+            case 1:
+                inProgress.removeValue(forKey: source)
+                guard data.count == 8 else { continue }
+                let length = (Int(pci & 0x0F) << 8) | Int(data[1])
+                guard (8...512).contains(length) else { continue }
+                inProgress[source] = CANMessage(length: length, payload: Array(data.dropFirst(2)))
+            case 2:
+                guard var message = inProgress.removeValue(forKey: source),
+                      pci & 0x0F == message.sequence else { continue }
+                let remaining = message.length - message.payload.count
+                let bytes = data.dropFirst()
+                guard bytes.count == min(7, remaining) || bytes.count == 7 else { continue }
+                message.payload.append(contentsOf: bytes.prefix(remaining))
+                if message.payload.count == message.length {
+                    messages.append(DiagnosticFrame(source: source, payload: message.payload))
+                } else {
+                    message.sequence = (message.sequence + 1) & 0x0F
+                    inProgress[source] = message
+                }
+            default:
+                break
+            }
+        }
+        return messages
     }
 
     private static func kLine(_ fields: [String], kwp: Bool) -> DiagnosticFrame? {
@@ -171,7 +227,7 @@ struct GenericOBDHandler {
     private func priority(_ source: String) -> String {
         ["7E8", "18DAF110", "K:10"].contains(source) ? "0" + source : "1" + source
     }
-    private func isOBDResponder(_ source: String) -> Bool {
+    func isOBDResponder(_ source: String) -> Bool {
         switch wireProtocol.family {
         case .can11: return (0x7E8...0x7EF).contains(Int(source, radix: 16) ?? -1)
         case .can29: return source.hasPrefix("18DAF1")
@@ -233,8 +289,8 @@ enum ReadOnlyRequestPolicy {
     static func allows(command: OBDCommand? = nil, route: TelemetryRoute? = nil, bytes: Data) -> Bool {
         switch (command, route) {
         case (.some(let command), nil):
-            let setup = OBDCommand.initialization + [.supported20, .supported40]
-            return setup.contains(command) && bytes == command.bytes
+            let reads = OBDCommand.initialization + [.supported20, .supported40] + FaultCodeKind.allCases.map(\.command)
+            return reads.contains(command) && bytes == command.bytes
         case (nil, .some(let route)):
             guard bytes == route.bytes, !route.source.isEmpty else { return false }
             switch route.handler {

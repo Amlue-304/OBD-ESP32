@@ -31,6 +31,8 @@
 		A10000000000000000000010 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* HomeView.swift */; };
 		A10000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* Assets.xcassets */; };
 		A10000000000000000000012 /* DiagnosticRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* DiagnosticRouter.swift */; };
+		A100000000000000000000A1 /* FaultCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A1 /* FaultCodes.swift */; };
+		A100000000000000000000A2 /* FaultCodesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A2 /* FaultCodesView.swift */; };
 		A10000000000000000000013 /* SportDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000013 /* SportDashboardView.swift */; };
 		A10000000000000000000014 /* SportAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* SportAppearance.swift */; };
 		A10000000000000000000015 /* SportTrackDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* SportTrackDashboardView.swift */; };
@@ -66,6 +68,8 @@
 		A20000000000000000000010 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		A20000000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000012 /* DiagnosticRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticRouter.swift; sourceTree = "<group>"; };
+		A200000000000000000000A1 /* FaultCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultCodes.swift; sourceTree = "<group>"; };
+		A200000000000000000000A2 /* FaultCodesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaultCodesView.swift; sourceTree = "<group>"; };
 		A20000000000000000000013 /* SportDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportDashboardView.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* SportAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportAppearance.swift; sourceTree = "<group>"; };
 		A20000000000000000000015 /* SportTrackDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportTrackDashboardView.swift; sourceTree = "<group>"; };
@@ -127,6 +131,8 @@
 				A20000000000000000000011 /* Assets.xcassets */,
 				A20000000000000000000018 /* Models */,
 				A20000000000000000000012 /* DiagnosticRouter.swift */,
+				A200000000000000000000A1 /* FaultCodes.swift */,
+				A200000000000000000000A2 /* FaultCodesView.swift */,
 			);
 			path = OBDMonitor;
 			sourceTree = "<group>";
@@ -217,6 +223,8 @@
 				A10000000000000000000086 /* FuelCalibration.swift in Sources */,
 				A10000000000000000000087 /* FuelView.swift in Sources */,
 				A10000000000000000000012 /* DiagnosticRouter.swift in Sources */,
+				A100000000000000000000A1 /* FaultCodes.swift in Sources */,
+				A100000000000000000000A2 /* FaultCodesView.swift in Sources */,
 				A10000000000000000000006 /* InstrumentStyle.swift in Sources */,
 				A10000000000000000000007 /* CockpitDashboardView.swift in Sources */,
 				A10000000000000000000013 /* SportDashboardView.swift in Sources */,

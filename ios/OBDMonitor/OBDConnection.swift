@@ -26,6 +26,7 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
     @Published private(set) var supportedMetrics: Set<VehicleMetric> = []
     @Published private(set) var unavailableMetrics: Set<VehicleMetric> = []
     @Published private(set) var fuelGarage = FuelGarage.load()
+    @Published private(set) var faultCodeScan: FaultCodeScan?
 
     private static let service = CBUUID(string: "FFF0")
     private static let notify = CBUUID(string: "FFF1")
@@ -167,6 +168,13 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
         scheduleNextPoll()
     }
 
+    func readFaultCodes() {
+        guard isMonitoring, !isDemo, let router, faultCodeScan?.next == nil else { return }
+        faultCodeScan = FaultCodeScan(handler: router.generic)
+        pollTimer?.invalidate()
+        scheduleNextPoll()
+    }
+
     func scan(profile: VerifiedVehicleProfile? = nil) {
         stopSession()
         // Vehicle confirmation is scoped to this connection attempt. Reconnects
@@ -287,6 +295,7 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
         writeCharacteristic = nil
         notifyCharacteristic = nil
         pending = nil
+        faultCodeScan = nil
         discovery = VehicleDiscovery(configuration: diagnosticConfiguration)
         router = nil
         vehicleProtocol = nil
@@ -371,6 +380,11 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
             return
         }
         guard let command = current.command else { return }
+        if let kind = faultCodeScan?.next, command == kind.command {
+            faultCodeScan?.accept(raw, for: kind)
+            scheduleNextPoll()
+            return
+        }
         do {
             try discovery.accept(raw, for: command)
         } catch {
@@ -417,15 +431,22 @@ final class OBDConnection: NSObject, ObservableObject, CBCentralManagerDelegate,
     private func scheduleNextPoll() {
         guard wantsConnection, isMonitoring, !isDemo, pending == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        // Keep diagnostics and telemetry on the same paced, single-request stream.
+        let minimumInterval = vehicleProtocol?.minimumRequestInterval ?? 0.1
+        let earliest = max(0.001, minimumInterval - (now - lastRequestStart))
+        if let kind = faultCodeScan?.next {
+            pollTimer = Timer.scheduledTimer(withTimeInterval: earliest, repeats: false) { [weak self] _ in
+                self?.send(kind.command)
+            }
+            return
+        }
         guard let next = scheduler.next(at: now, focus: focus,
                                         available: supportedMetrics.subtracting(unavailableMetrics),
                                         intervalScale: vehicleProtocol?.pollingScale ?? 1) else {
             fail("当前监控参数均未返回有效数据，请重新连接", retry: false)
             return
         }
-        // A single queue for every module; at most ten total requests per second.
-        let minimumInterval = vehicleProtocol?.minimumRequestInterval ?? 0.1
-        let delay = max(0.001, next.delay, minimumInterval - (now - lastRequestStart))
+        let delay = max(next.delay, earliest)
         pollTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self, let route = self.router?.route(for: next.metric) else { return }
             self.send(route)

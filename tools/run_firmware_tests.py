@@ -129,6 +129,10 @@ def main():
         exe=OUT/name
         run(base+[FW/f for f in files]+['-lm','-o',exe]);run([exe])
     if args.swift:
+        obd = [ROOT/f'ios/OBDMonitor/{name}.swift' for name in ('OBDProtocol', 'DiagnosticRouter', 'Telemetry', 'FaultCodes')]
+        run(['swiftc','-O','-module-cache-path',OUT/'swift-cache',*obd,
+             ROOT/'ios/Tests/FaultCodes/main.swift','-o',OUT/'swift-fault-codes'])
+        run([OUT/'swift-fault-codes'])
         run(['swiftc','-O','-module-cache-path',OUT/'swift-cache',
              ROOT/'ios/OBDMonitor/FuelCalibration.swift',ROOT/'ios/Tests/Fuel/main.swift',
              '-o',OUT/'swift-fuel'])
