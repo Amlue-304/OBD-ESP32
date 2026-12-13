@@ -352,11 +352,11 @@ static void render_readings(int64_t now_ms, cx_status state)
         lv_obj_add_flag(peak_label, LV_OBJ_FLAG_HIDDEN);
         dashboard_peak_marker(&view, config->arc_max, 0, false);
     }
-    const char *message = state == CX_CANDIDATE ? "发现 CX / 尚未连接" :
-        state == CX_SCANNING ? "正在搜索 OBDLink CX" :
-        state == CX_CONNECTING ? "正在连接 CX" :
+    const char *message = state == CX_CANDIDATE ? "发现 OBD / 尚未连接" :
+        state == CX_SCANNING ? "正在搜索 OBD 蓝牙" :
+        state == CX_CONNECTING ? "正在连接 OBD" :
         state == CX_PAIRING ? "正在配对 / 加密" :
-        state == CX_DISCOVERING ? "正在检查 CX 服务" :
+        state == CX_DISCOVERING ? "正在检查 OBD 服务" :
         state == CX_READY ? "正在初始化 OBD" :
         state == CX_STREAMING ? "" :
         state == CX_STOPPING ? "正在断开" :

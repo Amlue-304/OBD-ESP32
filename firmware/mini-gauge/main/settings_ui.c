@@ -16,6 +16,7 @@
 
 typedef enum { SETTINGS_MENU, SETTINGS_WIFI, SETTINGS_BLE, SETTINGS_BRIGHTNESS, SETTINGS_AUDIO, SETTINGS_CARE, SETTINGS_CAR_USB } settings_page;
 static settings_page current;
+static lv_obj_t *adapter_text;
 static lv_obj_t *screen, *home_screen, *menu_panel, *status_text, *ble_btn_label, *phone_text, *phone_btn_label;
 static lv_obj_t *wifi_rows[3], *wifi_names[3];
 static lv_obj_t *brightness_slider;
@@ -396,7 +397,9 @@ static void show_page(settings_page p)
         previous_wifi = (wifi_status)-1;
     } else if (p == SETTINGS_BLE) {
         title_at("蓝牙", -180);
-        text_at("OBDLink CX", -132, &lv_font_montserrat_18, UI_MUTED);
+        adapter_text = text_at("OBD", -132, &lv_font_montserrat_18, UI_MUTED);
+        lv_obj_set_width(adapter_text, 300); lv_label_set_long_mode(adapter_text, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(adapter_text, LV_TEXT_ALIGN_CENTER, 0);
         status_text = text_at("正在启动", -102, &lv_font_montserrat_20, 0xffffff);
         lv_obj_set_width(status_text, 320); lv_label_set_long_mode(status_text, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(status_text, LV_TEXT_ALIGN_CENTER, 0);
@@ -489,10 +492,11 @@ static void settings_poll(lv_timer_t *t)
         audio_refresh();
     } else if (current == SETTINGS_BLE) {
         cx_status s = cx_ble_status();
-        const char *name = !cx_ble_is_enabled() ? "CX 未启用连接" : s == CX_STREAMING ? "已连接 / 读取中" : s == CX_READY ? (obd_transport_polling_enabled() ? "正在初始化 OBD" : "已连接 / 待机") : s == CX_PAIRING ? "正在配对" : s == CX_CONNECTING ? "正在连接" :
-            s == CX_DISCOVERING ? "正在检查 CX 服务" : s == CX_FAILED ? "失败 / 请重试" : s == CX_CANDIDATE ? "发现候选设备" : "正在搜索";
+        const char *name = !cx_ble_is_enabled() ? "OBD 未启用连接" : s == CX_STREAMING ? "已连接 / 读取中" : s == CX_READY ? (obd_transport_polling_enabled() ? "正在初始化 OBD" : "已连接 / 待机") : s == CX_PAIRING ? "正在配对" : s == CX_CONNECTING ? "正在连接" :
+            s == CX_DISCOVERING ? "正在检查 OBD 服务" : s == CX_FAILED ? "失败 / 请重试" : s == CX_CANDIDATE ? "发现候选设备" : "正在搜索";
         char failure[64];if(cx_ble_is_enabled()&&(s==CX_FAILED||s==CX_RETRY_WAIT)){cx_ble_failure_text(failure,sizeof(failure));name=failure;}
         ui_label_text(status_text, name);
+        char adapter[32]; cx_ble_adapter_name(adapter, sizeof(adapter)); ui_label_text(adapter_text, adapter);
         ui_label_text(ble_btn_label, cx_ble_is_enabled() ? "断开" : "连接");
         map_ble_state phone = map_ble_status();
         ui_label_text(phone_text, phone == MAP_CONNECTED ? "已连接" : phone == MAP_ADVERTISING ? "等待手机连接" :
