@@ -14,3 +14,5 @@ void cx_ble_abort(uint16_t handle);
 void cx_ble_mark_streaming(uint16_t handle);
 void cx_ble_set_unavailable(void);
 void cx_ble_failure_text(char *text,size_t capacity);
+/* Name of the adapter in use, else the last working one, else "OBD". ASCII only. */
+void cx_ble_adapter_name(char *text,size_t capacity);

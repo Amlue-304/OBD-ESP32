@@ -105,6 +105,8 @@ def main():
         [FW/'tests/screen_care_test.c',OUT/'lvgl/lib/liblvgl.a','-lm','-o',OUT/'screen-care'])
     run([OUT/'screen-care'])
     obd_sources=[FW/f'main/{name}.c' for name in ('obd_session','obd','telemetry')]
+    run(base+[FW/'tests/obd_adapter_test.c',FW/'main/obd_adapter.c','-o',OUT/'obd-adapter'])
+    run([OUT/'obd-adapter'])
     run(base+[FW/'tests/obd_test.c',FW/'main/obd.c','-o',OUT/'obd-response'])
     run([OUT/'obd-response'])
     run(base+[FW/'tests/obd_session_test.c',*obd_sources,'-o',OUT/'obd-session'])

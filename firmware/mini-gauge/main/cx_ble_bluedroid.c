@@ -1,4 +1,5 @@
 #include "cx_ble.h"
+#include "obd_adapter.h"
 #include "cx_retry.h"
 #include "obd_transport.h"
 #include "map_ble.h"
@@ -9,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>
@@ -26,11 +28,25 @@ static esp_gatt_if_t client=ESP_GATT_IF_NONE;
 static esp_timer_handle_t timer;
 static esp_bd_addr_t peer;
 static esp_ble_addr_type_t peer_type;
-static uint16_t connection=NO_CONN,service_start,service_end,notify_handle,write_handle,cccd_handle;
-static unsigned service_count;
+static uint16_t connection=NO_CONN,notify_handle,write_handle,cccd_handle;
 static bool peer_valid,scan_ready,scanning,scan_pending,open_pending,closing;
 static bool encrypted,notify_registered,cccd_pending,failed_link;
-static int64_t phase_deadline,seen_at;
+static int64_t phase_deadline,seen_at,scan_started_at;
+/* Any ELM327-style BLE adapter. OBDLink CX keeps its encrypted path; other
+ * adapters connect in the clear and pair only if the adapter asks for it. */
+#define MAX_SERVICES 16
+#define MAX_CHARS 16
+typedef struct { uint16_t start,end; obd_uuid uuid; } found_service;
+static found_service services[MAX_SERVICES];
+static unsigned service_count;
+static bool need_encryption,encryption_requested,write_response,notify_indicate;
+static char adapter_name[OBD_ADAPTER_NAME_MAX+1];
+static char shown_name[OBD_ADAPTER_NAME_MAX+1]="OBD";
+typedef struct { esp_bd_addr_t addr; esp_ble_addr_type_t type; obd_adapter_rank rank; bool cx; int rssi; char name[OBD_ADAPTER_NAME_MAX+1]; } candidate;
+static candidate best;
+typedef struct { uint8_t addr[6]; uint8_t type; uint8_t secure; char name[OBD_ADAPTER_NAME_MAX+1]; } remembered_adapter;
+static remembered_adapter remembered;
+static bool remembered_valid,save_pending;
 static cx_retry retry;
 enum { ERR_NONE,ERR_CONNECT,ERR_SCAN,ERR_PAIR,ERR_GATT,ERR_NOTIFY,ERR_OBD,ERR_DISCONNECT,ERR_INIT };
 static esp_ble_scan_params_t scan_params={
@@ -47,7 +63,7 @@ static void record_failure(unsigned stage,int error)
 {atomic_store(&last_failure,((uint64_t)stage<<32)|(uint32_t)error);}
 void cx_ble_failure_text(char *text,size_t capacity)
 {
-    static const char *const names[]={"CX","连接","扫描","配对","服务","通知","OBD","连接中断","初始化"};
+    static const char *const names[]={"OBD","连接","扫描","配对","服务","通知","OBD","连接中断","初始化"};
     uint64_t packed=atomic_load(&last_failure);unsigned stage=packed>>32;
     const char *name=names[stage<sizeof(names)/sizeof(names[0])?stage:0];
     if(atomic_load(&status)==CX_RETRY_WAIT)
@@ -89,48 +105,125 @@ static void scan_start(void)
     if(!atomic_load(&enabled))return;
     if(!scan_ready||client==ESP_GATT_IF_NONE||scanning||scan_pending||open_pending||connection!=NO_CONN)return;
     if(atomic_load(&enabled)&&atomic_load(&status)==CX_FAILED)return;
-    peer_valid=false;failed_link=false;
+    peer_valid=false;failed_link=false;memset(&best,0,sizeof(best));
     atomic_store(&status,CX_SCANNING);
     esp_err_t rc=esp_ble_gap_start_scanning(15);
     if(rc!=ESP_OK)fail(ERR_SCAN,rc);else scan_pending=true;
 }
+static bool link_secure(void){return encrypted||!need_encryption;}
+static void request_encryption(void)
+{
+    encryption_requested=true;atomic_store(&status,CX_PAIRING);phase_deadline=now_ms()+35000;
+    esp_err_t rc=esp_ble_set_encryption(peer,ESP_BLE_SEC_ENCRYPT_NO_MITM);if(rc!=ESP_OK)fail(ERR_PAIR,rc);
+}
 static void subscribe_if_ready(void)
 {
-    if(!atomic_load(&enabled)||closing||failed_link||connection==NO_CONN||!encrypted||!notify_registered||cccd_pending)return;
-    uint8_t value[]={1,0};cccd_pending=true;
+    if(!atomic_load(&enabled)||closing||failed_link||connection==NO_CONN||!link_secure()||!notify_registered||cccd_pending)return;
+    uint8_t value[]={notify_indicate?2:1,0};cccd_pending=true;
     atomic_store(&status,CX_DISCOVERING);phase_deadline=now_ms()+15000;
     esp_err_t rc=esp_ble_gattc_write_char_descr(client,connection,cccd_handle,sizeof(value),value,ESP_GATT_WRITE_TYPE_RSP,ESP_GATT_AUTH_REQ_NONE);
     if(rc!=ESP_OK)fail(ERR_NOTIFY,rc);
 }
+static obd_uuid to_obd_uuid(const esp_bt_uuid_t *u)
+{
+    obd_uuid out={0};
+    if(u->len==ESP_UUID_LEN_16){out.len=2;out.uuid16=u->uuid.uuid16;}
+    else if(u->len==ESP_UUID_LEN_128){out.len=16;memcpy(out.uuid128,u->uuid.uuid128,16);}
+    else out.len=4;
+    return out;
+}
+static bool try_service(const found_service *service)
+{
+    esp_gattc_char_elem_t found[MAX_CHARS];uint16_t count=MAX_CHARS;
+    esp_gatt_status_t rc=esp_ble_gattc_get_all_char(client,connection,service->start,service->end,found,&count,0);
+    if(rc!=ESP_GATT_OK||!count)return false;
+    obd_gatt_char chars[MAX_CHARS];
+    for(unsigned i=0;i<count;i++)chars[i]=(obd_gatt_char){found[i].char_handle,found[i].properties,to_obd_uuid(&found[i].uuid)};
+    obd_gatt_choice choice;
+    if(!obd_adapter_choose(&service->uuid,chars,count,&choice))return false;
+    esp_gattc_descr_elem_t descriptors[2];uint16_t descriptor_count=2;
+    esp_bt_uuid_t cccd={.len=ESP_UUID_LEN_16,.uuid={.uuid16=0x2902}};
+    rc=esp_ble_gattc_get_descr_by_char_handle(client,connection,chars[choice.notify].handle,cccd,descriptors,&descriptor_count);
+    if(rc!=ESP_GATT_OK||descriptor_count<1)return false;
+    notify_handle=chars[choice.notify].handle;write_handle=chars[choice.write].handle;cccd_handle=descriptors[0].handle;
+    write_response=choice.write_response;notify_indicate=choice.indicate;
+    if(service->uuid.len==2)
+        ESP_LOGI(TAG,"OBD serial service %04X: notify=0x%04x write=0x%04x %s",service->uuid.uuid16,notify_handle,write_handle,write_response?"with response":"without response");
+    else ESP_LOGI(TAG,"OBD serial service (%u-byte UUID): notify=0x%04x write=0x%04x %s",service->uuid.len,notify_handle,write_handle,write_response?"with response":"without response");
+    return true;
+}
 static void discover_characteristics(void)
 {
-    if(service_count!=1||!service_start||service_end<=service_start){fail(ERR_GATT,ESP_GATT_NOT_FOUND);return;}
-    esp_gattc_char_elem_t found[2];uint16_t count=2;
-    esp_bt_uuid_t uuid={.len=ESP_UUID_LEN_16,.uuid={.uuid16=0xfff1}};
-    esp_gatt_status_t rc=esp_ble_gattc_get_char_by_uuid(client,connection,service_start,service_end,uuid,found,&count);
-    if(rc!=ESP_GATT_OK||count!=1||!(found[0].properties&ESP_GATT_CHAR_PROP_BIT_NOTIFY)){fail(ERR_GATT,rc?rc:ESP_GATT_NOT_FOUND);return;}
-    notify_handle=found[0].char_handle;uuid.uuid.uuid16=0xfff2;count=2;
-    rc=esp_ble_gattc_get_char_by_uuid(client,connection,service_start,service_end,uuid,found,&count);
-    if(rc!=ESP_GATT_OK||count!=1||!(found[0].properties&ESP_GATT_CHAR_PROP_BIT_WRITE)){fail(ERR_GATT,rc?rc:ESP_GATT_NOT_FOUND);return;}
-    write_handle=found[0].char_handle;
-    esp_gattc_descr_elem_t descriptors[2];count=2;uuid.uuid.uuid16=0x2902;
-    rc=esp_ble_gattc_get_descr_by_char_handle(client,connection,notify_handle,uuid,descriptors,&count);
-    if(rc!=ESP_GATT_OK||count!=1){fail(ERR_NOTIFY,rc?rc:ESP_GATT_NOT_FOUND);return;}
-    cccd_handle=descriptors[0].handle;
-    ESP_LOGI(TAG,"Bluedroid CX FFF0/FFF1/FFF2 and CCCD verified");
+    /* Try the common serial services first (FFF0, FFE0/vLinker, 18F0, UART), then any vendor service. */
+    bool chosen=false;
+    for(int priority=1;priority<=9&&!chosen;priority++)
+        for(unsigned i=0;i<service_count&&!chosen;i++)
+            if(obd_adapter_service_priority(&services[i].uuid)==priority)chosen=try_service(&services[i]);
+    if(!chosen){fail(ERR_GATT,ESP_GATT_NOT_FOUND);return;}
     esp_err_t result=esp_ble_gattc_register_for_notify(client,peer,notify_handle);
     if(result!=ESP_OK)fail(ERR_NOTIFY,result);
 }
-static bool named_cx(uint8_t *data,unsigned length)
+static void select_candidate(void)
 {
-    uint8_t size=0;uint8_t *name=esp_ble_resolve_adv_data_by_type(data,length,ESP_BLE_AD_TYPE_NAME_CMPL,&size);
-    if(!name)name=esp_ble_resolve_adv_data_by_type(data,length,ESP_BLE_AD_TYPE_NAME_SHORT,&size);
-    const char expected[]="OBDLINK CX";
-    if(!name||size<sizeof(expected)-1)return false;
-    for(unsigned i=0;i<sizeof(expected)-1;i++){
-        char c=name[i];if(c>='a'&&c<='z')c-='a'-'A';if(c!=expected[i])return false;
+    memcpy(peer,best.addr,sizeof(peer));peer_type=best.type;peer_valid=true;
+    need_encryption=best.cx;encryption_requested=false;
+    memcpy(adapter_name,best.name,sizeof(adapter_name));
+    atomic_store(&status,CX_CONNECTING);phase_deadline=now_ms()+25000;
+    ESP_LOGI(TAG,"Selected OBD adapter \"%s\": rank=%d peer_type=%d rssi=%d encrypted=%d",
+             best.name,best.rank,peer_type,best.rssi,need_encryption);
+    esp_err_t rc=esp_ble_gap_stop_scanning();if(rc!=ESP_OK)fail(ERR_SCAN,rc);
+}
+/* CX and the remembered adapter connect at once. A name match waits briefly so
+ * the remembered adapter can win; a service-only match waits longer. */
+static void maybe_select(void)
+{
+    if(!scanning||!atomic_load(&enabled)||atomic_load(&status)!=CX_SCANNING||best.rank==OBD_ADAPTER_NONE)return;
+    int64_t waited=now_ms()-scan_started_at;
+    if(best.rank>=OBD_ADAPTER_CX||(best.rank==OBD_ADAPTER_NAME&&waited>=1500)||(best.rank==OBD_ADAPTER_SERVICE&&waited>=4000))
+        select_candidate();
+}
+static void consider_advert(const esp_ble_gap_cb_param_t *p)
+{
+    obd_adapter_adv adv;
+    obd_adapter_parse_adv(p->scan_rst.ble_adv,p->scan_rst.adv_data_len+p->scan_rst.scan_rsp_len,&adv);
+    if(remembered_valid&&!memcmp(remembered.addr,p->scan_rst.bda,6)){
+        adv.rank=OBD_ADAPTER_REMEMBERED;adv.cx=adv.cx||remembered.secure;
+        if(!adv.name[0])memcpy(adv.name,remembered.name,sizeof(adv.name));
     }
-    return true;
+    if(adv.rank==OBD_ADAPTER_NONE)return;
+    seen_at=now_ms();
+    if(!atomic_load(&enabled)){if(adv.rank>=OBD_ADAPTER_NAME)atomic_store(&status,CX_CANDIDATE);return;}
+    bool same=!memcmp(best.addr,p->scan_rst.bda,6);
+    if(adv.rank>best.rank||(adv.rank==best.rank&&(same||p->scan_rst.rssi>best.rssi))){
+        bool keep_name=same&&!adv.name[0];
+        memcpy(best.addr,p->scan_rst.bda,6);best.type=p->scan_rst.ble_addr_type;
+        best.rank=adv.rank;best.cx=best.cx&&same?true:adv.cx;best.rssi=p->scan_rst.rssi;
+        if(!keep_name)memcpy(best.name,adv.name[0]?adv.name:"OBD",sizeof(best.name));
+    }
+    maybe_select();
+}
+static void load_remembered(void)
+{
+    nvs_handle_t nvs;size_t size=sizeof(remembered);
+    if(nvs_open("obd_adapter",NVS_READONLY,&nvs)!=ESP_OK)return;
+    remembered_valid=nvs_get_blob(nvs,"peer",&remembered,&size)==ESP_OK&&size==sizeof(remembered);
+    remembered.name[OBD_ADAPTER_NAME_MAX]=0;nvs_close(nvs);
+    if(remembered_valid)memcpy(shown_name,remembered.name[0]?remembered.name:"OBD",sizeof(shown_name));
+}
+static void save_remembered(void)
+{
+    nvs_handle_t nvs;
+    if(nvs_open("obd_adapter",NVS_READWRITE,&nvs)!=ESP_OK)return;
+    if(nvs_set_blob(nvs,"peer",&remembered,sizeof(remembered))==ESP_OK)nvs_commit(nvs);
+    nvs_close(nvs);
+}
+static void remember_peer(void)
+{
+    remembered_adapter next={0};memcpy(next.addr,peer,6);next.type=peer_type;next.secure=need_encryption;
+    memcpy(next.name,adapter_name,sizeof(next.name));
+    memcpy(shown_name,adapter_name[0]?adapter_name:"OBD",sizeof(shown_name));
+    if(remembered_valid&&!memcmp(&next,&remembered,sizeof(next)))return;
+    remembered=next;remembered_valid=true;save_pending=true;
 }
 static void gap_callback(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t *p)
 {
@@ -141,7 +234,7 @@ static void gap_callback(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t *p)
         if(scan_ready)scan_start();else fail(ERR_INIT,p->scan_param_cmpl.status);
         break;
     case ESP_GAP_BLE_SCAN_START_COMPLETE_EVT:
-        scan_pending=false;scanning=p->scan_start_cmpl.status==ESP_BT_STATUS_SUCCESS;
+        scan_pending=false;scanning=p->scan_start_cmpl.status==ESP_BT_STATUS_SUCCESS;scan_started_at=now_ms();
         if(!scanning){if(atomic_load(&enabled))fail(ERR_SCAN,p->scan_start_cmpl.status);}
         else if(!atomic_load(&enabled))esp_ble_gap_stop_scanning();
         break;
@@ -150,16 +243,7 @@ static void gap_callback(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t *p)
             scanning=false;scan_pending=false;
             if(atomic_load(&enabled)&&atomic_load(&status)==CX_SCANNING)fail(ERR_SCAN,ESP_ERR_TIMEOUT);
             else if(!atomic_load(&enabled))scan_start();
-        }else if(p->scan_rst.search_evt==ESP_GAP_SEARCH_INQ_RES_EVT&&scanning&&
-                 named_cx(p->scan_rst.ble_adv,p->scan_rst.adv_data_len+p->scan_rst.scan_rsp_len)){
-            seen_at=now_ms();
-            if(!atomic_load(&enabled)){atomic_store(&status,CX_CANDIDATE);break;}
-            if(atomic_load(&status)!=CX_SCANNING)break;
-            memcpy(peer,p->scan_rst.bda,sizeof(peer));peer_type=p->scan_rst.ble_addr_type;peer_valid=true;
-            atomic_store(&status,CX_CONNECTING);phase_deadline=now_ms()+25000;
-            ESP_LOGI(TAG,"Bluedroid selected CX: peer_type=%d rssi=%d",peer_type,p->scan_rst.rssi);
-            esp_err_t rc=esp_ble_gap_stop_scanning();if(rc!=ESP_OK)fail(ERR_SCAN,rc);
-        }
+        }else if(p->scan_rst.search_evt==ESP_GAP_SEARCH_INQ_RES_EVT&&scanning)consider_advert(p);
         break;
     case ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT:
         scanning=false;scan_pending=false;
@@ -178,8 +262,9 @@ static void gap_callback(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t *p)
     case ESP_GAP_BLE_AUTH_CMPL_EVT:
         if(connection!=NO_CONN&&mini_ble_cx_peer(p->ble_security.auth_cmpl.bd_addr)&&!closing&&atomic_load(&enabled)){
             ESP_LOGI(TAG,"Bluedroid CX encryption success=%d reason=%u",p->ble_security.auth_cmpl.success,p->ble_security.auth_cmpl.fail_reason);
-            if(!p->ble_security.auth_cmpl.success)fail(ERR_PAIR,p->ble_security.auth_cmpl.fail_reason);
-            else{encrypted=true;subscribe_if_ready();}
+            if(p->ble_security.auth_cmpl.success){encrypted=true;subscribe_if_ready();}
+            else if(need_encryption||encryption_requested)fail(ERR_PAIR,p->ble_security.auth_cmpl.fail_reason);
+            /* An adapter that offered pairing but works in the clear keeps going. */
         }
         break;
     case ESP_GAP_BLE_PASSKEY_REQ_EVT:
@@ -205,8 +290,8 @@ static void gatt_callback(esp_gattc_cb_event_t event,esp_gatt_if_t iface,esp_ble
     if(iface!=client&&iface!=ESP_GATT_IF_NONE){mini_ble_unlock();return;}
     if(event==ESP_GATTC_CONNECT_EVT&&p->connect.link_role==0&&mini_ble_cx_peer(p->connect.remote_bda)){
         connection=p->connect.conn_id;encrypted=notify_registered=cccd_pending=false;closing=false;
-        service_count=0;service_start=service_end=notify_handle=write_handle=cccd_handle=0;
-        ESP_LOGI(TAG,"Bluedroid CX link established conn=%u",connection);
+        service_count=0;notify_handle=write_handle=cccd_handle=0;encryption_requested=false;
+        ESP_LOGI(TAG,"Bluedroid OBD link established conn=%u",connection);
         if(!atomic_load(&enabled)||failed_link)release_link();
         else{atomic_store(&status,CX_DISCOVERING);phase_deadline=now_ms()+35000;}
     }else if(event==ESP_GATTC_OPEN_EVT&&mini_ble_cx_peer(p->open.remote_bda)){
@@ -230,12 +315,11 @@ static void gatt_callback(esp_gattc_cb_event_t event,esp_gatt_if_t iface,esp_ble
         case ESP_GATTC_DIS_SRVC_CMPL_EVT:
             if(p->dis_srvc_cmpl.conn_id==connection){
                 if(p->dis_srvc_cmpl.status!=ESP_GATT_OK)fail(ERR_GATT,p->dis_srvc_cmpl.status);
-                else{esp_bt_uuid_t uuid={.len=ESP_UUID_LEN_16,.uuid={.uuid16=0xfff0}};
-                    esp_err_t rc=esp_ble_gattc_search_service(client,connection,&uuid);if(rc!=ESP_OK)fail(ERR_GATT,rc);}
+                else{esp_err_t rc=esp_ble_gattc_search_service(client,connection,NULL);if(rc!=ESP_OK)fail(ERR_GATT,rc);}
             }break;
         case ESP_GATTC_SEARCH_RES_EVT:
-            if(p->search_res.conn_id==connection&&p->search_res.srvc_id.uuid.len==ESP_UUID_LEN_16&&p->search_res.srvc_id.uuid.uuid.uuid16==0xfff0){
-                service_count++;service_start=p->search_res.start_handle;service_end=p->search_res.end_handle;
+            if(p->search_res.conn_id==connection&&service_count<MAX_SERVICES&&p->search_res.end_handle>=p->search_res.start_handle){
+                services[service_count++]=(found_service){p->search_res.start_handle,p->search_res.end_handle,to_obd_uuid(&p->search_res.srvc_id.uuid)};
             }break;
         case ESP_GATTC_SEARCH_CMPL_EVT:
             if(p->search_cmpl.conn_id==connection){if(p->search_cmpl.status!=ESP_GATT_OK)fail(ERR_GATT,p->search_cmpl.status);else discover_characteristics();}break;
@@ -243,20 +327,27 @@ static void gatt_callback(esp_gattc_cb_event_t event,esp_gatt_if_t iface,esp_ble
             if(p->reg_for_notify.handle==notify_handle){
                 if(p->reg_for_notify.status!=ESP_GATT_OK){fail(ERR_NOTIFY,p->reg_for_notify.status);break;}
                 notify_registered=true;
-                if(encrypted)subscribe_if_ready();
-                else{atomic_store(&status,CX_PAIRING);phase_deadline=now_ms()+35000;
-                    esp_err_t rc=esp_ble_set_encryption(peer,ESP_BLE_SEC_ENCRYPT_NO_MITM);if(rc!=ESP_OK)fail(ERR_PAIR,rc);}
+                if(link_secure())subscribe_if_ready();
+                else request_encryption();
             }break;
         case ESP_GATTC_WRITE_DESCR_EVT:
             if(p->write.conn_id==connection&&p->write.handle==cccd_handle&&cccd_pending){
-                if(p->write.status!=ESP_GATT_OK)fail(ERR_NOTIFY,p->write.status);
-                else{phase_deadline=0;atomic_store(&status,CX_READY);ESP_LOGI(TAG,"Bluedroid CX READY: encrypted and notifications subscribed");obd_transport_connected(connection,write_handle);}
+                bool needs_pairing=p->write.status==ESP_GATT_INSUF_AUTHENTICATION||p->write.status==ESP_GATT_INSUF_ENCRYPTION||
+                                   p->write.status==ESP_GATT_INSUF_KEY_SIZE;
+                if(needs_pairing&&!encrypted&&!encryption_requested){
+                    /* The adapter wants a paired link after all: pair, then subscribe again. */
+                    ESP_LOGI(TAG,"OBD adapter requires encryption (status=%d)",p->write.status);
+                    cccd_pending=false;need_encryption=true;request_encryption();
+                }else if(p->write.status!=ESP_GATT_OK)fail(ERR_NOTIFY,p->write.status);
+                else{phase_deadline=0;atomic_store(&status,CX_READY);remember_peer();
+                    ESP_LOGI(TAG,"OBD adapter READY: %s, notifications subscribed",encrypted?"encrypted":"unencrypted");
+                    obd_transport_connected(connection,write_handle);}
             }break;
         case ESP_GATTC_WRITE_CHAR_EVT:
-            if(p->write.conn_id==connection&&p->write.handle==write_handle)obd_transport_ack(connection,p->write.status);
+            if(write_response&&p->write.conn_id==connection&&p->write.handle==write_handle)obd_transport_ack(connection,p->write.status);
             break;
         case ESP_GATTC_NOTIFY_EVT:
-            if(p->notify.conn_id==connection&&p->notify.handle==notify_handle&&encrypted){
+            if(p->notify.conn_id==connection&&p->notify.handle==notify_handle&&link_secure()){
                 if(p->notify.value_len<=512)obd_transport_notify(connection,p->notify.value,p->notify.value_len);
                 else fail(ERR_NOTIFY,ESP_GATT_INVALID_ATTR_LEN);
             }break;
@@ -276,8 +367,10 @@ static void control_tick(void *arg)
         failed_link=false;atomic_store(&status,CX_SCANNING);scan_start();
     }
     if(!want&&atomic_load(&status)==CX_CANDIDATE&&now-seen_at>20000)atomic_store(&status,CX_SCANNING);
-    if(want&&atomic_load(&status)==CX_SCANNING)scan_start();
+    if(want&&atomic_load(&status)==CX_SCANNING){maybe_select();scan_start();}
+    bool save=save_pending;save_pending=false;
     mini_ble_unlock();
+    if(save)save_remembered();
 }
 bool cx_ble_write_command(uint16_t handle,uint16_t target,const uint8_t *data,size_t length)
 {
@@ -285,9 +378,12 @@ bool cx_ble_write_command(uint16_t handle,uint16_t target,const uint8_t *data,si
     bool valid=false;if(!data)return false;
     for(unsigned i=0;i<sizeof(allow)/sizeof(allow[0]);i++)if(strlen(allow[i])==length&&!memcmp(data,allow[i],length))valid=true;
     if(!valid||!atomic_load(&enabled)||!obd_transport_polling_enabled())return false;
-    mini_ble_lock();bool ok=connection==handle&&target==write_handle&&encrypted&&!closing&&!failed_link&&
+    mini_ble_lock();bool ok=connection==handle&&target==write_handle&&link_secure()&&!closing&&!failed_link&&
         (atomic_load(&status)==CX_READY||atomic_load(&status)==CX_STREAMING);
-    if(ok)ok=esp_ble_gattc_write_char(client,connection,target,length,(uint8_t *)data,ESP_GATT_WRITE_TYPE_RSP,ESP_GATT_AUTH_REQ_NONE)==ESP_OK;
+    if(ok)ok=esp_ble_gattc_write_char(client,connection,target,length,(uint8_t *)data,
+                                      write_response?ESP_GATT_WRITE_TYPE_RSP:ESP_GATT_WRITE_TYPE_NO_RSP,ESP_GATT_AUTH_REQ_NONE)==ESP_OK;
+    /* Write-without-response has no acknowledgement; the reply itself paces the next command. */
+    if(ok&&!write_response)obd_transport_ack(connection,0);
     mini_ble_unlock();return ok;
 }
 void cx_ble_abort(uint16_t handle)
@@ -295,7 +391,7 @@ void cx_ble_abort(uint16_t handle)
 void cx_ble_mark_streaming(uint16_t handle)
 {
     mini_ble_lock();if(handle==connection&&atomic_load(&enabled)&&!closing&&!failed_link){
-        if(atomic_load(&status)!=CX_STREAMING)ESP_LOGI(TAG,"Bluedroid CX STREAMING: validated OBD session active");
+        if(atomic_load(&status)!=CX_STREAMING)ESP_LOGI(TAG,"OBD adapter STREAMING: validated OBD session active");
         atomic_store(&status,CX_STREAMING);
     }mini_ble_unlock();
 }
@@ -316,6 +412,14 @@ void cx_ble_set_enabled(bool on)
     mini_ble_unlock();
 }
 bool cx_ble_is_enabled(void){return atomic_load(&enabled);}
+void cx_ble_adapter_name(char *text,size_t capacity)
+{
+    if(!text||!capacity)return;
+    mini_ble_lock();
+    bool linked=connection!=NO_CONN||open_pending;
+    snprintf(text,capacity,"%s",linked&&adapter_name[0]?adapter_name:shown_name);
+    mini_ble_unlock();
+}
 cx_status cx_ble_status(void){return atomic_load(&status);}
 void cx_ble_set_unavailable(void){record_failure(ERR_INIT,ESP_FAIL);atomic_store(&status,CX_FAILED);}
 void cx_ble_start(void)
@@ -323,6 +427,7 @@ void cx_ble_start(void)
     radio_mutex=xSemaphoreCreateRecursiveMutex();if(!radio_mutex){cx_ble_set_unavailable();return;}
     esp_err_t rc=nvs_flash_init();
     /* Never erase NVS to fix initialization: it contains user settings/bonds. */
+    if(rc==ESP_OK)load_remembered();
     if(rc==ESP_OK){esp_bt_controller_config_t config=BT_CONTROLLER_INIT_CONFIG_DEFAULT();rc=esp_bt_controller_init(&config);}
     if(rc==ESP_OK)rc=esp_bt_controller_enable(ESP_BT_MODE_BLE);
     if(rc==ESP_OK)rc=esp_bluedroid_init();

@@ -385,4 +385,5 @@ cx_status cx_ble_status(void)
     return current;
 }
 bool cx_ble_is_enabled(void) { return atomic_load(&enabled); }
+void cx_ble_adapter_name(char *text,size_t capacity) { if(text&&capacity)snprintf(text,capacity,"OBDLink CX"); }
 void cx_ble_set_unavailable(void) { atomic_store(&status, CX_FAILED); }

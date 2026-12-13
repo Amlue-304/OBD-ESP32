@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 void cx_ble_failure_text(char *text,size_t capacity){snprintf(text,capacity,"CONNECT FAILED E13 / RETRY LIVE");}
+void cx_ble_adapter_name(char *text,size_t capacity){snprintf(text,capacity,"OBD ADAPTER");}
 #include "nvs.h"
 #include <assert.h>
 #include <string.h>

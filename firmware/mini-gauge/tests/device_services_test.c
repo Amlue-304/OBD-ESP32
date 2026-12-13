@@ -50,7 +50,7 @@ int main(void)
     ws=WIFI_ONLINE;test_cx_enabled=true;cs=CX_STREAMING;ms=MAP_CONNECTED;update_home();
     assert(strstr(lv_label_get_text(wifi_label),"已连接"));assert(strstr(lv_label_get_text(bt_label),"OBD已连+手机"));
     ms=MAP_OFF;update_home();assert(strstr(lv_label_get_text(bt_label),"OBD已连"));
-    cs=CX_READY;update_home();assert(strstr(lv_label_get_text(bt_label),"CX已连"));
+    cs=CX_READY;update_home();assert(strstr(lv_label_get_text(bt_label),"蓝牙已连"));
     cs=CX_SCANNING;update_home();assert(strstr(lv_label_get_text(bt_label),"扫描"));
     device_brightness_set(40);assert(hw_brightness==40);
     registers[0x10]=0x24;

@@ -393,7 +393,7 @@ static void update_home(void)
     bool cx = cx_ble_is_enabled() && (cs == CX_READY || cs == CX_STREAMING);
     bool obd = cx && cs == CX_STREAMING;
     const char *bt = obd && ms == MAP_CONNECTED ? "OBD已连+手机" : obd ? "OBD已连" :
-        cx && ms == MAP_CONNECTED ? "CX已连+手机" : cx ? "CX已连" : ms == MAP_CONNECTED ? "手机已连" :
+        cx && ms == MAP_CONNECTED ? "蓝牙已连+手机" : cx ? "蓝牙已连" : ms == MAP_CONNECTED ? "手机已连" :
         ms == MAP_ADVERTISING ? "等待手机" : !cx_ble_is_enabled() ? "空闲" :
         cs == CX_CONNECTING ? "连接中" : cs == CX_PAIRING ? "配对中" :
         cs == CX_FAILED ? "失败" : cs == CX_RETRY_WAIT ? "重试" : "扫描";
